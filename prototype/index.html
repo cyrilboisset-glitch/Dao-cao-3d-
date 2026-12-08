@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#14213d" />
+  <title>Étape 0 — Test du moteur 3D</title>
+  <meta name="claude:search" content="Prototype de test d'un moteur de CAO 3D qui tourne dans le navigateur. On y règle le rayon d'un congé avec un curseur sur une pièce mécanique, puis on lance un test de vitesse dont on copie le rapport. Aussi appelé banc d'essai CAO, démonstration OpenCascade. Interface sombre en français." />
+  <style>
+    :root { color-scheme: dark; --bg:#0f1624; --panel:#18233a; --line:#2a3957; --txt:#e8edf7; --mut:#93a1bd; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; --acc:#60a5fa; }
+    * { box-sizing: border-box; }
+    html, body { margin:0; height:100%; background:var(--bg); color:var(--txt); font:15px/1.4 system-ui, sans-serif; }
+    body { display:flex; flex-direction:column; }
+    header { padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
+    header h1 { font-size:16px; margin:0; }
+    #status { color:var(--mut); font-size:13px; text-align:right; }
+    #view { position:relative; flex:0 0 42vh; min-height:220px; touch-action:none; }
+    #view canvas { width:100%; height:100%; display:block; }
+    #hud { position:absolute; left:8px; top:8px; font-size:12px; color:var(--mut); background:#0f1624cc; padding:4px 8px; border-radius:6px; pointer-events:none; white-space:pre; }
+    main { flex:1; overflow:auto; padding:10px 12px 24px; display:grid; gap:12px; align-content:start; }
+    section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+    h2 { font-size:14px; margin:0 0 8px; color:var(--acc); }
+    label { display:flex; justify-content:space-between; margin-bottom:4px; }
+    input[type=range] { width:100%; height:36px; accent-color:var(--acc); }
+    .row { display:flex; gap:8px; flex-wrap:wrap; }
+    button { flex:1 1 140px; min-height:48px; border-radius:10px; border:1px solid var(--line); background:#22314f; color:var(--txt); font:inherit; font-weight:600; padding:8px 12px; }
+    button.primary { background:var(--acc); color:#06121f; border-color:var(--acc); }
+    button:disabled { opacity:.45; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    td, th { padding:5px 4px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+    td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+    .muted { color:var(--mut); font-size:13px; }
+    pre { margin:0; white-space:pre-wrap; word-break:break-word; font-size:12px; color:var(--mut); }
+    #verdict { font-size:16px; font-weight:700; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Étape 0 · Test du moteur 3D</h1>
+    <div id="status">Chargement du moteur…</div>
+  </header>
+  <div id="view"><div id="hud"></div></div>
+  <main>
+    <section>
+      <h2>1. Essai à la main</h2>
+      <label><span>Rayon du congé (arête du haut du bossage)</span><b id="rval">3,0 mm</b></label>
+      <input id="radius" type="range" min="0.5" max="6" step="0.1" value="3" disabled />
+      <div class="muted" id="live">Faites glisser le curseur : la pièce se recalcule en direct. Tournez la pièce avec un doigt, zoomez en pinçant.</div>
+    </section>
+    <section>
+      <h2>2. Test complet (environ 10 à 60 s selon l'appareil)</h2>
+      <div class="row">
+        <button id="bench" class="primary" disabled>Lancer le test complet</button>
+        <button id="stl" disabled>Exporter la pièce en STL</button>
+      </div>
+    </section>
+    <section id="results" hidden>
+      <h2>Résultats</h2>
+      <div id="verdict"></div>
+      <table id="tbl"></table>
+      <div class="row" style="margin-top:10px"><button id="copy">Copier le rapport</button></div>
+      <pre id="report" style="margin-top:8px"></pre>
+    </section>
+    <section>
+      <h2>Appareil</h2>
+      <pre id="device"></pre>
+    </section>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
