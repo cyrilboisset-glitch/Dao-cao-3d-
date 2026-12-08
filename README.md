@@ -13,7 +13,7 @@ dans un *web worker*. Affichage : Three.js. Interface : Preact + TypeScript.
 | Domaine | Fonctions |
 |---|---|
 | Formes 3D | cube, cylindre, sphère, cône ; ajouter / enlever / intersection ; position et axe réglables |
-| Esquisse 2D | ligne/polyligne, rectangle, cercle, arc (3 points), polygone régulier, ellipse, **congé 2D**, accroche grille + **accroches objet** (extrémité, milieu, centre, quadrant, intersection, tangente et perpendiculaire depuis le point précédent, « sur la forme »), au choix via le bouton « Types », alignement, cotes modifiables au clavier numérique, poignées à glisser, défaire/refaire, plans Dessus / Face / Côté ou **directement sur une face** de la pièce |
+| Esquisse 2D | ligne/polyligne, rectangle, cercle, arc (3 points), polygone régulier, ellipse, **congé 2D**, accroche grille + **accroches objet** (extrémité, milieu, centre, quadrant, intersection, tangente et perpendiculaire depuis le point précédent, « sur la forme »), au choix via le bouton « Types », alignement, cotes modifiables au clavier numérique, poignées à glisser, défaire/refaire, plans Dessus / Face / Côté ou **directement sur une face** de la pièce (l’origine du plan est alors un coin de la face si elle est rectangulaire — le plus proche du doigt —, ou son centre si elle est circulaire) |
 | Opérations | extrusion (sens, symétrique, traversante), révolution (angle, axe), trous (simple, lamé, fraisé, borgne/traversant), **congé et chanfrein 3D** en touchant une arête ou une face (curseur + saisie, aperçu en direct) |
 | Navigation | tactile 1 doigt = tourner, 2 doigts = zoomer/déplacer ; souris ; vues prédéfinies ; perspective / orthographique ; ajuster la vue |
 | Mesures | distance, angle, dimensions hors tout ; **contrôle d'étanchéité** du maillage |

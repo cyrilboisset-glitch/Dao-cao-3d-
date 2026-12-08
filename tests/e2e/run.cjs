@@ -355,9 +355,18 @@ async function main() {
     await click(p, "act-sketch-face");
     check("esquisse sur la face ouverte", await p.locator(T("sketch-editor")).count() === 1);
     await click(p, "tool-circle");
-    const cv3 = await p.locator(T("sketch-canvas")).boundingBox();
-    await p.mouse.click(cv3.x + cv3.width * 0.5 + 200, cv3.y + cv3.height * 0.5);
-    await p.mouse.click(cv3.x + cv3.width * 0.5 + 230, cv3.y + cv3.height * 0.5);
+    // a hole centred on the face (plane coordinates: origin on a face corner, so the centre is found from the part's bbox)
+    const faceCentre = await p.evaluate(() => {
+      const pl = window.__app.sketch.plane, b = window.__app.result.mesh.bbox;
+      const c = [0, 1, 2].map((i) => (b.min[i] + b.max[i]) / 2);
+      const n = pl.normal, x = pl.xDir;
+      const y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];
+      const d = [c[0] - pl.origin[0], c[1] - pl.origin[1], c[2] - pl.origin[2]];
+      return [d[0] * x[0] + d[1] * x[1] + d[2] * x[2], d[0] * y[0] + d[1] * y[1] + d[2] * y[2]];
+    });
+    const c3 = await p.evaluate((q) => window.__sketch.toScreen(q), faceCentre);
+    await p.mouse.click(c3.x, c3.y);
+    await p.mouse.click(c3.x + 30, c3.y);
     await p.waitForTimeout(150);
     await click(p, "sketch-done");
     await settle(p);
@@ -729,12 +738,19 @@ async function main() {
     await click(p, "toggle-grid"); // grid off: only object snaps can produce a "point" snap
     const hover = async (tool, pt, dx = 4, dy = 3) => {
       await p.keyboard.press(tool);
+      await p.waitForTimeout(350); // the properties panel may hide and resize the canvas after a tool change
       const sp = await W(pt);
       await p.mouse.move(sp.x + dx + 20, sp.y + dy + 20);
       await p.waitForTimeout(300);
       await p.mouse.move(sp.x + dx, sp.y + dy, { steps: 3 });
       await p.waitForTimeout(450);
-      return p.evaluate(() => window.__sketch.draft());
+      let d = await p.evaluate(() => window.__sketch.draft());
+      for (let k = 0; k < 4 && d.snapKind === "none"; k++) { // slow machines: pointer events can lag behind
+        await p.mouse.move(sp.x + dx + (k % 2), sp.y + dy, { steps: 2 });
+        await p.waitForTimeout(400);
+        d = await p.evaluate(() => window.__sketch.draft());
+      }
+      return d;
     };
     let h = await hover("r", geo.inter);
     check("accroche à l'intersection de deux lignes", h.snapLabel === "Intersection" && Math.hypot(h.cursor[0] - geo.inter[0], h.cursor[1] - geo.inter[1]) < 1e-6, JSON.stringify(h));
@@ -746,7 +762,7 @@ async function main() {
     check("accroche au centre d'un cercle", h.snapLabel === "Centre", JSON.stringify(h));
     // tangent from a point outside the circle: start a line far to the left, hover the computed tangent point
     await p.keyboard.press("l");
-    const far = [geo.ci.c[0] - 30, geo.ci.c[1] + 12];
+    const far = [geo.ci.c[0] - 30, geo.ci.c[1] - 30]; // outside the circle, away from other snap points and from its quadrants' tangents
     await clickW(far);
     const farPt = (await p.evaluate(() => window.__sketch.draft())).pts[0];
     const vx = farPt[0] - geo.ci.c[0], vy = farPt[1] - geo.ci.c[1], dd = Math.hypot(vx, vy), phi = Math.atan2(vy, vx), al = Math.acos(geo.ci.r / dd);
@@ -776,6 +792,63 @@ async function main() {
     await click(p, "sketch-cancel");
     await click(p, "confirm-discard");
     await settle(p);
+
+    // ---- sketch on a face: origin on a corner / at the centre
+    section("Esquisse sur une face : origine sur un coin ou au centre");
+    const leaveSketch = async () => {
+      await click(p, "sketch-cancel");
+      if (await p.locator(T("confirm-discard")).count()) await click(p, "confirm-discard");
+      await settle(p);
+    };
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    await click(p, "project-new");
+    await settle(p);
+    await click(p, "tool-shapes");
+    await click(p, "shape-box");
+    await settle(p);
+    await setParam(p, "p-w", 40);
+    await setParam(p, "p-d", 30);
+    await setParam(p, "p-h", 20);
+    await click(p, "edit-ok");
+    await settle(p);
+    let bb = (await mesh(p)).bbox;
+    // tap the top face near its (min x, min y) corner
+    let fp = await screenOf(p, [bb.min[0] + 3, bb.min[1] + 3, bb.max[2]]);
+    await p.mouse.click(fp.x, fp.y);
+    await p.waitForTimeout(250);
+    await click(p, "act-sketch-face");
+    let pl = await p.evaluate(() => window.__app.sketch.plane);
+    const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-3);
+    check("face rectangulaire : l'origine du plan est le coin le plus proche du toucher", near(pl.origin, [bb.min[0], bb.min[1], bb.max[2]]), JSON.stringify({ pl, bb }));
+    await leaveSketch();
+    // opposite corner
+    fp = await screenOf(p, [bb.max[0] - 3, bb.max[1] - 3, bb.max[2]]);
+    await p.mouse.click(fp.x, fp.y);
+    await p.waitForTimeout(250);
+    await click(p, "act-sketch-face");
+    pl = await p.evaluate(() => window.__app.sketch.plane);
+    check("face rectangulaire : un autre coin quand on touche l'autre côté", near(pl.origin, [bb.max[0], bb.max[1], bb.max[2]]), JSON.stringify(pl));
+    await leaveSketch();
+
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    await click(p, "project-new");
+    await settle(p);
+    await click(p, "tool-shapes");
+    await click(p, "shape-cylinder");
+    await settle(p);
+    await click(p, "edit-ok");
+    await settle(p);
+    bb = (await mesh(p)).bbox;
+    const cx = (bb.min[0] + bb.max[0]) / 2, cy = (bb.min[1] + bb.max[1]) / 2;
+    fp = await screenOf(p, [cx + (bb.max[0] - bb.min[0]) * 0.25, cy, bb.max[2]]);
+    await p.mouse.click(fp.x, fp.y);
+    await p.waitForTimeout(250);
+    await click(p, "act-sketch-face");
+    pl = await p.evaluate(() => window.__app.sketch.plane);
+    check("face circulaire : l'origine du plan est le centre du cercle", near(pl.origin, [cx, cy, bb.max[2]]), JSON.stringify({ pl, cx, cy }));
+    await leaveSketch();
 
     // ---- robustness: refused operations and broken dependencies
     section("Robustesse : opérations refusées, dépendances cassées");

@@ -4,8 +4,8 @@ import {
   useApp, type MeasureState,
 } from "../app";
 import { Viewer, type PickResult, type SketchLines, type SnapResult } from "./viewer";
-import { tangentChain, angleAt, distance3 } from "../model/topology";
-import { planeFromFace, usedSketches } from "../model/doc";
+import { tangentChain, angleAt, distance3, sketchPlaneForFace } from "../model/topology";
+import { usedSketches } from "../model/doc";
 import { entityPaths } from "../sketch/entities";
 import type { Vec3 } from "../model/types";
 import { Btn } from "./components";
@@ -156,7 +156,7 @@ export function ViewerPane() {
               <button role="menuitem" onClick={() => startHole(sel.faces[0], state.tapPoint)} data-testid="act-hole"><IHole />Trou</button>
               <button role="menuitem" onClick={() => {
                 if (!faceInfo.normal || !state.tapPoint) return;
-                openSketch(planeFromFace(state.tapPoint, faceInfo.normal));
+                openSketch(sketchPlaneForFace(mesh!, sel.faces[0], state.tapPoint));
               }} data-testid="act-sketch-face"><ISketch />Esquisse sur la face</button>
             </>
           )}
