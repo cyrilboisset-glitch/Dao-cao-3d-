@@ -293,14 +293,16 @@ export function SketchEditor() {
     // entities
     for (const e of ents) {
       const sel = e.id === selRef.current;
-      ctx.strokeStyle = sel ? "#ff8a1f" : "#d6e4ff";
+      ctx.strokeStyle = sel ? "#ff8a1f" : e.construction ? "#7f93bd" : "#d6e4ff";
       ctx.lineWidth = sel ? 3 : 2;
+      ctx.setLineDash(e.construction ? [8, 6] : []);
       for (const path of entityPaths(e)) {
         ctx.beginPath();
         path.pts.forEach((p, i) => { const [sx, sy] = toScreen(p); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
         if (path.closed) ctx.closePath();
         ctx.stroke();
       }
+      ctx.setLineDash([]);
     }
 
     // corner candidates (fillet tool)
@@ -673,6 +675,13 @@ export function SketchEditor() {
     setCorner(null);
   };
 
+  /** Helper geometry toggle: construction shapes stay visible and snappable but are not extruded. */
+  const toggleConstruction = () => {
+    const id = selRef.current;
+    if (!id) return;
+    setEntities(entitiesRef.current.map((e) => (e.id === id ? { ...e, construction: !e.construction } : e)));
+  };
+
   const done = () => {
     if (draft.current.pts.length >= 2 && toolRef.current === "line") endLine(false);
     finishSketch(entitiesRef.current);
@@ -728,6 +737,7 @@ export function SketchEditor() {
           <button class="tool" onClick={undo} disabled={!past.current.length} data-testid="sketch-undo" aria-label="Défaire la dernière action"><IUndo size={22} /><span>Défaire</span></button>
           <button class="tool" onClick={redo} disabled={!future.current.length} data-testid="sketch-redo" aria-label="Refaire"><IRedo size={22} /><span>Refaire</span></button>
           <button class="tool" onClick={deleteSelected} disabled={!selectedId} data-testid="sketch-delete" aria-label="Supprimer la forme"><ITrash size={22} /><span>Supprimer</span></button>
+          <button class={`tool${selected?.construction ? " on" : ""}`} onClick={toggleConstruction} disabled={!selectedId} aria-pressed={!!selected?.construction} data-testid="sketch-construction" title="Forme d'aide : visible mais jamais extrudée"><IGrid size={22} /><span>Aide</span></button>
           <button class={`tool${gridOn ? " on" : ""}`} onClick={() => setGridOn(!gridOn)} aria-pressed={gridOn} data-testid="toggle-grid"><IGrid size={22} /><span>Grille</span></button>
           <button class={`tool${snapOn ? " on" : ""}`} onClick={() => setSnapOn(!snapOn)} aria-pressed={snapOn} data-testid="toggle-snap"><IMagnet size={22} /><span>Accroche</span></button>
           <button class="tool" onClick={() => setSnapSheet(true)} data-testid="snap-options"><ISettings size={22} /><span>Types</span></button>

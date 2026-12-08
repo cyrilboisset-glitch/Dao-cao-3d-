@@ -51,6 +51,10 @@ describe("geometry", () => {
 describe("profile", () => {
   it("rect becomes one closed loop; rounded rect has 8 segments", () => {
     expect(analyzeProfile([makeRect([0, 0], [10, 5])]).loops).toHaveLength(1);
+    // helper (construction) shapes never become part of the profile
+    const helper = { ...makeRect([0, 0], [50, 50]), construction: true };
+    expect(analyzeProfile([helper, makeRect([5, 5], [10, 10])]).loops).toHaveLength(1);
+    expect(analyzeProfile([helper]).loops).toHaveLength(0);
     const a = analyzeProfile([makeRect([0, 0], [10, 5], 1)]);
     const loop = a.loops[0];
     expect(loop.kind === "path" && loop.segs.length).toBe(8);

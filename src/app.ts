@@ -313,11 +313,29 @@ export function openSketch(plane: PlaneDef, existingId?: string) {
   const base = state.doc;
   let id = existingId;
   if (!id) {
+    // a plane that already holds a sketch reopens it, so earlier drawings stay reachable and editable
+    const same = coplanarSketch(base, plane);
+    if (same) {
+      toast("Esquisse existante de ce plan rouverte.", "info");
+      return openSketch(same.plane, same.id);
+    }
     const f = defaultSketch(plane);
     id = f.id;
     // the new sketch is only added to the document when the user finishes it
   }
   set({ sketch: { featureId: id, isNew: !existingId, base, plane }, selection: { faces: [], edges: [] }, tapAt: null, measure: null, showHistory: false });
+}
+
+const dot3 = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** Last sketch lying in the same plane (same normal direction, same offset along it), if any. */
+export function coplanarSketch(doc: DocumentModel, plane: PlaneDef) {
+  for (let i = doc.features.length - 1; i >= 0; i--) {
+    const f = doc.features[i];
+    if (f.kind !== "sketch") continue;
+    const d = [0, 1, 2].map((k) => f.plane.origin[k] - plane.origin[k]);
+    if (dot3(f.plane.normal, plane.normal) > 0.9999 && Math.abs(dot3(d, plane.normal)) < 1e-3) return f;
+  }
+  return null;
 }
 
 export function sketchOfSession(): { entities: SketchEntity[]; plane: PlaneDef } | null {
@@ -348,7 +366,10 @@ export function finishSketch(entities: SketchEntity[]) {
   } else {
     const old = getFeature(before, s.featureId);
     if (old && old.kind === "sketch" && JSON.stringify(old.entities) !== JSON.stringify(entities)) {
+      const hadProfile = analyzeProfile(old.entities).loops.length > 0;
       commit(replaceFeature(before, { ...old, entities }));
+      // a reopened sketch that only held helpers and now has a closed contour goes straight to extrusion
+      if (!hadProfile && !sketchIsUsed(old.id) && analyzeProfile(entities).loops.length > 0) startExtrude(old.id);
     }
   }
 }

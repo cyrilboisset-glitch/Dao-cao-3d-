@@ -720,9 +720,11 @@ async function main() {
     const clickW = async (pt) => { const sp = await W(pt); await p.mouse.click(sp.x, sp.y); };
     // two crossing lines; the cross is at (0,5) up to grid rounding, so read the real intersection afterwards
     await p.keyboard.press("l");
+    await p.waitForTimeout(400);
     await clickW([-20, -5]); await clickW([20, 15]); await p.keyboard.press("Enter");
     await clickW([-20, 15]); await clickW([30, -10]); await p.keyboard.press("Enter");
     await p.keyboard.press("c");
+    await p.waitForTimeout(400);
     await clickW([40, 5]); await clickW([50, 5]);
     await p.keyboard.press("v");
     const geo = await p.evaluate(() => {
@@ -762,6 +764,7 @@ async function main() {
     check("accroche au centre d'un cercle", h.snapLabel === "Centre", JSON.stringify(h));
     // tangent from a point outside the circle: start a line far to the left, hover the computed tangent point
     await p.keyboard.press("l");
+    await p.waitForTimeout(400); // panel hide + canvas resize
     const far = [geo.ci.c[0] - 30, geo.ci.c[1] - 30]; // outside the circle, away from other snap points and from its quadrants' tangents
     await clickW(far);
     const farPt = (await p.evaluate(() => window.__sketch.draft())).pts[0];
@@ -849,6 +852,55 @@ async function main() {
     pl = await p.evaluate(() => window.__app.sketch.plane);
     check("face circulaire : l'origine du plan est le centre du cercle", near(pl.origin, [cx, cy, bb.max[2]]), JSON.stringify({ pl, cx, cy }));
     await leaveSketch();
+
+    // ---- helper shapes and reopening a plane
+    section("Formes d'aide et réouverture d'un plan");
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    await click(p, "project-new");
+    await settle(p);
+    await click(p, "tool-sketch");
+    await click(p, "plane-top");
+    await click(p, "sketch-fit");
+    const Wh = (pt) => p.evaluate((q) => window.__sketch.toScreen(q), pt);
+    const clickH = async (pt) => { const sp = await Wh(pt); await p.mouse.click(sp.x, sp.y); };
+    await click(p, "toggle-grid");
+    await click(p, "tool-rect");
+    await clickH([0, 0]); await clickH([60, 40]);
+    await click(p, "tool-select");
+    await p.waitForTimeout(400);
+    await clickH([12, 0]); // tap the bottom edge, away from its dimension label
+    await p.waitForTimeout(150);
+    await click(p, "sketch-construction");
+    check("la forme d'aide est marquée", await p.evaluate(() => window.__sketch.entities().some((e) => e.construction === true)));
+    check("aucun contour fermé tant qu'il n'y a que de l'aide", /Aucun contour/.test(await p.locator(T("sketch-profile-state")).innerText()));
+    await click(p, "tool-circle");
+    await p.waitForTimeout(400); // the properties panel hides and the canvas resizes
+    await clickH([30, 20]); await clickH([40, 20]);
+    await p.waitForTimeout(150);
+    await click(p, "sketch-done");
+    await settle(p);
+    check("l'extrusion démarre sur le seul cercle", await p.locator(T("edit-panel")).count() === 1);
+    await setParam(p, "p-dist", 5);
+    let hm = await mesh(p);
+    for (let k = 0; k < 5 && !(hm && approx(hm.volume, Math.PI * 100 * 5, 1e-3)); k++) { await p.waitForTimeout(500); hm = await mesh(p); }
+    check("seul le cercle est extrudé (Ø20, pas le rectangle d'aide)", hm && approx(hm.volume, Math.PI * 100 * 5, 1e-3) && approx(size(hm)[0], 20, 1e-3), hm && `${hm.volume} ${size(hm).join()}`);
+    await click(p, "edit-ok");
+    await settle(p);
+    // reopen the same plane: the earlier drawings come back
+    await click(p, "tool-sketch");
+    await click(p, "plane-top");
+    await p.waitForSelector(T("sketch-canvas"));
+    await p.waitForTimeout(300);
+    check("le plan rouvre l'esquisse existante", await p.locator(T("sketch-editor")).count() === 1);
+    const backEnts = await p.evaluate(() => window.__sketch.entities().map((e) => ({ t: e.type, c: !!e.construction })));
+    check("rectangle d'aide et cercle de nouveau modifiables", backEnts.length === 2 && backEnts.some((e) => e.c) && backEnts.some((e) => e.t === "circle"), JSON.stringify(backEnts));
+    await clickH([12, 0]);
+    await p.waitForTimeout(150);
+    await click(p, "sketch-delete");
+    check("la forme d'aide se supprime", await p.evaluate(() => window.__sketch.entities().length) === 1);
+    await click(p, "sketch-done");
+    await settle(p);
 
     // ---- robustness: refused operations and broken dependencies
     section("Robustesse : opérations refusées, dépendances cassées");

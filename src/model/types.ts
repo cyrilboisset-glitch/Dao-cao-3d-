@@ -13,7 +13,12 @@ export interface PlaneDef {
 
 // ---------------------------------------------------------------- sketch ----
 
-export type SketchEntity =
+export type SketchEntity = SketchShape & {
+  /** Helper geometry: drawn dashed, snappable, but never part of the profile that gets extruded. */
+  construction?: boolean;
+};
+
+type SketchShape =
   /** Polyline (closed or open). radii[i] = 2D fillet radius at vertex i (0 = sharp corner). */
   | { id: string; type: "poly"; pts: Vec2[]; closed: boolean; radii: number[] }
   /** Axis-aligned rectangle given by two opposite corners; r = fillet radius of the 4 corners. */
