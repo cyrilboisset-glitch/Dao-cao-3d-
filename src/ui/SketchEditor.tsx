@@ -180,8 +180,9 @@ export function SketchEditor() {
     if (entitiesRef.current.length === 0 && projection.bounds) pts.push(projection.bounds.min, projection.bounds.max);
     const min: Vec2 = [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1]))];
     const max: Vec2 = [Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
-    const w = Math.max(max[0] - min[0], 20);
-    const h = Math.max(max[1] - min[1], 20);
+    const minSpan = entitiesRef.current.length === 0 && !projection.bounds ? 100 : 20;
+    const w = Math.max(max[0] - min[0], minSpan);
+    const h = Math.max(max[1] - min[1], minSpan);
     view.current = {
       cx: (min[0] + max[0]) / 2, cy: (min[1] + max[1]) / 2,
       scale: Math.max(0.2, Math.min((size.current.w * 0.8) / w, (size.current.h * 0.8) / h)),
@@ -652,6 +653,12 @@ export function SketchEditor() {
     if (!Number.isFinite(v) || v < min || (min === 0 && fresh.unit === "mm" && v <= 0 && fresh.key !== "r")) return;
     const next = fresh.set(v);
     setEntities(entitiesRef.current.map((e) => (e.id === entityId ? next : e)));
+    // a typed size may push the shape out of the visible area: bring it back into view
+    const out = entityPaths(next).some((path) => path.pts.some((q) => {
+      const [sx, sy] = toScreen(q);
+      return sx < 0 || sy < 0 || sx > size.current.w || sy > size.current.h;
+    }));
+    if (out) fit();
   };
 
   return (

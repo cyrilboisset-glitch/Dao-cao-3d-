@@ -29,10 +29,11 @@ function offlineServiceWorker(): Plugin {
 const CACHE = "dao-cao-3d-${version}";
 const URLS = ${JSON.stringify(urls)};
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(URLS.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
+  // hashed files (assets/) may come from the HTTP cache; the others must be fresh
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(URLS.map((u) => new Request(u, u.startsWith("./assets/") ? {} : { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith("dao-cao-3d-") && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith("dao-cao-3d-") && k !== CACHE).map((k) => caches.delete(k))))); // no clients.claim(): claiming mid-load aborts the page's in-flight WASM download
 });
 self.addEventListener("fetch", (e) => {
   const req = e.request;
@@ -41,7 +42,7 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin) return;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    const hit = await cache.match(req, { ignoreSearch: true }) || (req.mode === "navigate" ? await cache.match("./") : undefined);
+    const hit = await cache.match(req, { ignoreSearch: true, ignoreVary: true }) || (req.mode === "navigate" ? await cache.match("./") : undefined);
     if (hit) return hit;
     try { return await fetch(req); } catch (err) {
       if (req.mode === "navigate") { const h = await cache.match("./"); if (h) return h; }

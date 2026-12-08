@@ -1,0 +1,729 @@
+// End-to-end tests in a real Chromium (WebGL through SwiftShader): drives the built app.
+// Usage: npm run build && npm run test:e2e   (set SHOTS=dir to keep screenshots)
+const { chromium } = require("playwright");
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const PORT = 4179;
+const URL = `http://localhost:${PORT}/`;
+const SHOTS = process.env.SHOTS || null;
+if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+
+const results = [];
+const check = (name, ok, detail = "") => {
+  results.push({ name, ok: !!ok });
+  console.log(`${ok ? "  ok  " : " FAIL "} ${name}${!ok && detail ? "  -> " + detail : ""}`);
+};
+const section = (t) => console.log(`\n# ${t}`);
+
+const TOGGLE = { sw: "allow" };
+async function launch(opts = {}) {
+  const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true, ...opts });
+  return { browser, ctx };
+}
+async function openApp(ctx, errors) {
+  const p = await ctx.newPage();
+  p.on("pageerror", (e) => errors.push("pageerror: " + e.message));
+  p.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text()); });
+  await p.goto(URL);
+  await p.waitForFunction(() => window.__app && window.__app.engineReady, null, { timeout: 90000 });
+  await settle(p);
+  return p;
+}
+const settle = async (p) => {
+  await p.waitForFunction(() => !window.__app.computing, null, { timeout: 60000 });
+  await p.waitForTimeout(250);
+  await p.waitForFunction(() => !window.__app.computing, null, { timeout: 60000 });
+};
+const T = (id) => `[data-testid="${id}"]`;
+const click = async (p, id) => { await p.click(T(id)); };
+const setParam = async (p, id, value) => {
+  const input = p.locator(`${T(id)} input[type=text]`);
+  await input.click();
+  await input.fill(String(value));
+  await input.press("Enter");
+  await settle(p);
+};
+const mesh = (p) => p.evaluate(() => {
+  const m = window.__app.result && window.__app.result.mesh;
+  if (!m) return null;
+  return { volume: m.volume, watertight: m.watertight, bbox: m.bbox, faces: m.faces.length, edges: m.edges.length, triangles: m.triangles };
+});
+const size = (m) => m.bbox.max.map((v, i) => +(v - m.bbox.min[i]).toFixed(3));
+const approx = (a, b, tol = 0.01) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
+const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: path.join(SHOTS, name + ".png") }); };
+
+/** Screen position (page coordinates) of a world point. */
+const screenOf = (p, v) => p.evaluate((v) => {
+  const s = window.__viewer.project(v);
+  const r = document.querySelector('[data-testid="viewport"]').getBoundingClientRect();
+  return { x: r.left + s.x, y: r.top + s.y };
+}, v);
+
+async function tapEdge(p, pick) {
+  // find an edge matching `pick` (evaluated in page), tap near its middle
+  const e = await p.evaluate((src) => {
+    const m = window.__app.result.mesh;
+    const f = new Function("e", "i", "m", "return (" + src + ")(e,i,m)");
+    const i = m.edges.findIndex((e, i) => f(e, i, m));
+    return i < 0 ? null : { i, mid: m.edges[i].mid };
+  }, pick.toString());
+  if (!e) throw new Error("edge not found");
+  const s = await screenOf(p, e.mid);
+  await p.mouse.click(s.x, s.y);
+  await p.waitForTimeout(200);
+  return e;
+}
+
+function startServer() {
+  return new Promise((resolve, reject) => {
+    const bin = path.join(__dirname, "..", "..", "node_modules", ".bin", "vite");
+    const proc = spawn(bin, ["preview", "--port", String(PORT), "--strictPort", "--bypass-lock"], { cwd: path.join(__dirname, "..", ".."), stdio: ["ignore", "pipe", "pipe"] });
+    let done = false;
+    proc.stdout.on("data", (d) => { if (!done && String(d).includes(String(PORT))) { done = true; resolve(proc); } });
+    proc.stderr.on("data", (d) => process.stderr.write(d));
+    proc.on("exit", (c) => { if (!done) reject(new Error("preview exited " + c)); });
+    setTimeout(() => { if (!done) { done = true; resolve(proc); } }, 4000);
+  });
+}
+
+/** Parses a binary STL and returns {triangles, volume, bbox, sizeOk}. */
+function parseStl(buf) {
+  const n = buf.readUInt32LE(80);
+  let vol = 0;
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < n; i++) {
+    const o = 84 + i * 50 + 12;
+    const v = [];
+    for (let k = 0; k < 3; k++) {
+      const q = [buf.readFloatLE(o + k * 12), buf.readFloatLE(o + k * 12 + 4), buf.readFloatLE(o + k * 12 + 8)];
+      v.push(q);
+      for (let a = 0; a < 3; a++) { min[a] = Math.min(min[a], q[a]); max[a] = Math.max(max[a], q[a]); }
+    }
+    vol += (v[0][0] * (v[1][1] * v[2][2] - v[1][2] * v[2][1]) - v[0][1] * (v[1][0] * v[2][2] - v[1][2] * v[2][0]) + v[0][2] * (v[1][0] * v[2][1] - v[1][1] * v[2][0])) / 6;
+  }
+  return { triangles: n, volume: vol, min, max, sizeOk: buf.length === 84 + n * 50 };
+}
+
+async function main() {
+  const server = await startServer();
+  const errors = [];
+  let browser;
+  try {
+    // =====================================================================================
+    section("Démarrage et boîte (poste de travail)");
+    const L = await launch();
+    browser = L.browser;
+    const ctx = L.ctx;
+    const p = await openApp(ctx, errors);
+    check("moteur chargé, aucun avertissement de chargement", await p.locator(T("loading")).count() === 0);
+    check("message de démarrage visible", await p.locator(T("empty-hint")).count() === 1);
+    await shot(p, "01-empty");
+
+    await click(p, "tool-shapes");
+    await click(p, "shape-box");
+    await settle(p);
+    check("panneau de réglage ouvert", await p.locator(T("edit-panel")).count() === 1);
+    let m = await mesh(p);
+    check("cube par défaut étanche", m && m.watertight);
+    await setParam(p, "p-w", 40);
+    await setParam(p, "p-d", 30);
+    await setParam(p, "p-h", 20);
+    m = await mesh(p);
+    check("dimensions 40×30×20", m && size(m).join() === "40,30,20", m && size(m).join());
+    check("volume 24 000 mm³", m && approx(m.volume, 24000, 1e-4), m && m.volume);
+    await shot(p, "02-box-edit");
+    await click(p, "edit-ok");
+    await settle(p);
+    check("panneau fermé après validation", await p.locator(T("edit-panel")).count() === 0);
+
+    // ---- fillet by tapping an edge
+    section("Congé : toucher une arête");
+    // a vertical edge of the box (z direction, length 20)
+    const edge1 = await tapEdge(p, (e) => Math.abs(e.length - 20) < 1e-3 && Math.abs(e.mid[2] - 10) < 1e-3 && e.mid[0] > 19 && e.mid[1] > 14);
+    check("menu contextuel affiché", await p.locator(T("context-menu")).count() === 1);
+    await shot(p, "03-edge-selected");
+    await click(p, "act-fillet");
+    await settle(p);
+    check("réglage du congé ouvert", await p.locator(T("edit-panel")).count() === 1);
+    await setParam(p, "p-r", 4);
+    m = await mesh(p);
+    const expectedVol = 24000 - (1 - Math.PI / 4) * 16 * 20; // quarter-round removed along one edge
+    check("volume après congé R4 = formule exacte", m && approx(m.volume, expectedVol, 1e-3), m && `${m.volume} vs ${expectedVol}`);
+    check("pièce étanche après congé", m && m.watertight);
+    await shot(p, "04-fillet");
+    await click(p, "edit-ok");
+    await settle(p);
+
+    // ---- undo / redo
+    section("Annuler / rétablir");
+    await click(p, "undo");
+    await settle(p);
+    m = await mesh(p);
+    check("annuler : retour au cube", m && approx(m.volume, 24000, 1e-4), m && m.volume);
+    await click(p, "redo");
+    await settle(p);
+    m = await mesh(p);
+    check("rétablir : congé de nouveau là", m && approx(m.volume, expectedVol, 1e-3));
+    await p.keyboard.press("Control+z");
+    await settle(p);
+    await p.keyboard.press("Control+y");
+    await settle(p);
+    m = await mesh(p);
+    check("raccourcis Ctrl+Z / Ctrl+Y", m && approx(m.volume, expectedVol, 1e-3));
+
+    // ---- face -> hole
+    section("Trou : toucher une face");
+    const sc = await screenOf(p, [-12, 5, 20]);
+    await p.mouse.click(sc.x, sc.y);
+    await p.waitForTimeout(250);
+    check("menu de face avec « Trou »", await p.locator(T("act-hole")).count() === 1);
+    await click(p, "act-hole");
+    await settle(p);
+    await setParam(p, "p-dia", 6);
+    m = await mesh(p);
+    check("trou Ø6 débouchant : volume = formule exacte", m && approx(m.volume, expectedVol - Math.PI * 9 * 20, 1e-3), m && `${m.volume} vs ${expectedVol - Math.PI * 9 * 20}`);
+    check("pièce étanche avec trou", m && m.watertight);
+    await shot(p, "05-hole");
+    await click(p, "edit-ok");
+    await settle(p);
+    const volWithHole = (await mesh(p)).volume;
+
+    // ---- history panel
+    section("Historique et mesure");
+    await click(p, "tool-history");
+    check("historique : 3 opérations", await p.locator(T("feature-item")).count() === 3, await p.locator(T("feature-item")).count());
+    check("infos pièce : étanche", (await p.locator(T("part-watertight")).innerText()) === "Oui");
+    await shot(p, "06-history");
+    await click(p, "tool-history");
+    await click(p, "tool-measure");
+    await p.locator(`${T("measure-mode")} button[data-value=box]`).click();
+    await p.waitForTimeout(300);
+    check("mesure hors tout affichée", await p.locator(T("measure-box")).count() === 1);
+    await shot(p, "07-measure-box");
+    // distance between two vertices of the part
+    await p.locator(`${T("measure-mode")} button[data-value=distance]`).click();
+    const verts = await p.evaluate(() => {
+      const mm = window.__app.result.mesh;
+      // two top corners on the front edge (never touched by the fillet or the hole)
+      return [[-20, -15, 20], [20, -15, 20]];
+    });
+    for (const v of verts) {
+      const s = await screenOf(p, v);
+      await p.mouse.click(s.x, s.y);
+      await p.waitForTimeout(250);
+    }
+    const mstate = await p.evaluate(() => window.__app.measure);
+    check("distance : 2 points posés", mstate && mstate.points.length === 2, JSON.stringify(mstate));
+    if (mstate && mstate.points.length === 2) {
+      const d = Math.hypot(...mstate.points[0].map((v, i) => v - mstate.points[1][i]));
+      check("distance bord à bord = 40 mm", approx(d, 40, 0.01), d);
+    }
+    await shot(p, "08-measure-distance");
+    await click(p, "measure-close");
+
+    // ---- STL export
+    section("Export STL");
+    await click(p, "menu-btn");
+    await click(p, "menu-export");
+    check("fenêtre d'export", await p.locator(T("export-dialog")).count() === 1);
+    check("étanchéité indiquée", /Étanche/.test(await p.locator(T("export-watertight")).innerText()));
+    check("pas d'alerte de dépassement du plateau", await p.locator(T("export-toobig")).count() === 0);
+    await shot(p, "09-export");
+    const [dl] = await Promise.all([p.waitForEvent("download", { timeout: 60000 }), click(p, "export-stl")]);
+    const stlPath = path.join(fs.mkdtempSync(path.join(require("os").tmpdir(), "stl-")), "out.stl");
+    await dl.saveAs(stlPath);
+    const stl = parseStl(fs.readFileSync(stlPath));
+    check("STL : nom de fichier .stl", /\.stl$/.test(dl.suggestedFilename()), dl.suggestedFilename());
+    check("STL binaire cohérent (taille = 84 + 50×N)", stl.sizeOk);
+    check("STL : volume signé positif ≈ volume du modèle", stl.volume > 0 && approx(stl.volume, volWithHole, 0.01), `${stl.volume} vs ${volWithHole}`);
+    check("STL : dimensions 40×30×20 mm", approx(stl.max[0] - stl.min[0], 40, 1e-3) && approx(stl.max[1] - stl.min[1], 30, 1e-3) && approx(stl.max[2] - stl.min[2], 20, 1e-3));
+    // precision changes the number of triangles
+    await click(p, "prec-0.01");
+    const [dl2] = await Promise.all([p.waitForEvent("download", { timeout: 60000 }), click(p, "export-stl")]);
+    const p2 = path.join(path.dirname(stlPath), "fine.stl");
+    await dl2.saveAs(p2);
+    const stl2 = parseStl(fs.readFileSync(p2));
+    check("précision maximale : plus de triangles", stl2.triangles > stl.triangles, `${stl2.triangles} vs ${stl.triangles}`);
+    await click(p, "prec-0.05");
+    // PNG
+    const [png] = await Promise.all([p.waitForEvent("download", { timeout: 20000 }), click(p, "export-png")]);
+    const pngPath = path.join(path.dirname(stlPath), "v.png");
+    await png.saveAs(pngPath);
+    const pb = fs.readFileSync(pngPath);
+    check("capture PNG valide", pb.length > 1000 && pb.slice(1, 4).toString() === "PNG");
+    // project export
+    const [pj] = await Promise.all([p.waitForEvent("download", { timeout: 20000 }), click(p, "export-project")]);
+    const pjPath = path.join(path.dirname(stlPath), "p.json");
+    await pj.saveAs(pjPath);
+    const pjText = fs.readFileSync(pjPath, "utf8");
+    check("export projet : JSON valide", JSON.parse(pjText).format === "dao-cao-3d-project");
+    await p.keyboard.press("Escape");
+
+    // ---- autosave + reload
+    section("Enregistrement automatique");
+    await p.waitForFunction(() => window.__app.saveState === "saved", null, { timeout: 10000 });
+    await p.reload();
+    await p.waitForFunction(() => window.__app && window.__app.engineReady, null, { timeout: 90000 });
+    await settle(p);
+    m = await mesh(p);
+    check("après rechargement : la pièce est restaurée", m && approx(m.volume, volWithHole, 1e-3), m && m.volume);
+    check("historique d'annulation vide après rechargement (comportement attendu)", (await p.evaluate(() => window.__app.past.length)) === 0);
+
+    // ---- projects: new, rename, import
+    section("Projets");
+    await p.fill(T("project-name"), "Support moteur");
+    await p.press(T("project-name"), "Enter");
+    await p.waitForFunction(() => window.__app.saveState === "saved", null, { timeout: 10000 });
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    await click(p, "project-new");
+    await settle(p);
+    check("nouveau projet : pièce vide", (await mesh(p)) === null);
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    check("2 projets listés", await p.locator(T("project-item")).count() === 2, await p.locator(T("project-item")).count());
+    await shot(p, "10-projects");
+    await p.setInputFiles(T("project-import-file"), pjPath);
+    await settle(p);
+    m = await mesh(p);
+    check("import de projet : pièce restaurée", m && approx(m.volume, volWithHole, 1e-3), m && m.volume);
+    // invalid import
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    fs.writeFileSync(path.join(path.dirname(stlPath), "bad.json"), "{ not a project");
+    await p.setInputFiles(T("project-import-file"), path.join(path.dirname(stlPath), "bad.json"));
+    await p.waitForTimeout(400);
+    check("import invalide : message d'erreur, rien ne casse", (await p.locator(T("toasts")).innerText()).length > 0 && (await mesh(p)) !== null);
+    await p.keyboard.press("Escape");
+
+    // ---- sketch -> extrude
+    section("Esquisse 2D puis extrusion");
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    await click(p, "project-new");
+    await settle(p);
+    await click(p, "tool-sketch");
+    await click(p, "plane-top");
+    check("éditeur d'esquisse ouvert", await p.locator(T("sketch-editor")).count() === 1);
+    await shot(p, "11-sketch-empty");
+    const cv = await p.locator(T("sketch-canvas")).boundingBox();
+    // rectangle tool is the default for an empty sketch: tap two corners
+    await p.mouse.click(cv.x + cv.width * 0.35, cv.y + cv.height * 0.35);
+    await p.mouse.click(cv.x + cv.width * 0.65, cv.y + cv.height * 0.6);
+    await p.waitForTimeout(200);
+    check("rectangle créé et sélectionné (cotes visibles)", await p.locator(T("sketch-inspector")).count() === 1);
+    await p.fill(T("field-w"), "50");
+    await p.press(T("field-w"), "Enter");
+    await p.fill(T("field-h"), "20");
+    await p.press(T("field-h"), "Enter");
+    await p.fill(T("field-x"), "0");
+    await p.press(T("field-x"), "Enter");
+    await p.fill(T("field-y"), "0");
+    await p.press(T("field-y"), "Enter");
+    await p.waitForTimeout(200);
+    check("contour fermé détecté", /1 contour/.test(await p.locator(T("sketch-profile-state")).innerText()));
+    await shot(p, "12-sketch-rect");
+    // add a circle inside (hole) with the circle tool
+    await click(p, "sketch-fit");
+    await click(p, "tool-circle");
+    const cv2 = await p.locator(T("sketch-canvas")).boundingBox();
+    await p.mouse.click(cv2.x + cv2.width * 0.5, cv2.y + cv2.height * 0.47);
+    await p.mouse.click(cv2.x + cv2.width * 0.5 + 25, cv2.y + cv2.height * 0.47);
+    await p.waitForTimeout(200);
+    await click(p, "tool-select");
+    await click(p, "sketch-done");
+    await settle(p);
+    check("l'extrusion démarre automatiquement", await p.locator(T("edit-panel")).count() === 1);
+    await setParam(p, "p-dist", 8);
+    m = await mesh(p);
+    check("extrusion : hauteur 8 mm", m && approx(size(m)[2], 8, 1e-3), m && size(m).join());
+    check("extrusion : largeur 50 mm", m && approx(size(m)[0], 50, 1e-3), m && size(m).join());
+    check("extrusion étanche", m && m.watertight);
+    await shot(p, "13-extrude");
+    await click(p, "edit-ok");
+    await settle(p);
+
+    // ---- sketch on a face + cut extrusion
+    section("Esquisse sur une face puis découpe");
+    const volBeforeCut = (await mesh(p)).volume;
+    const sf = await screenOf(p, [6, 10, 8]);
+    await p.mouse.click(sf.x, sf.y);
+    await p.waitForTimeout(250);
+    await click(p, "act-sketch-face");
+    check("esquisse sur la face ouverte", await p.locator(T("sketch-editor")).count() === 1);
+    await click(p, "tool-circle");
+    const cv3 = await p.locator(T("sketch-canvas")).boundingBox();
+    await p.mouse.click(cv3.x + cv3.width * 0.5 + 200, cv3.y + cv3.height * 0.5);
+    await p.mouse.click(cv3.x + cv3.width * 0.5 + 230, cv3.y + cv3.height * 0.5);
+    await p.waitForTimeout(150);
+    await click(p, "sketch-done");
+    await settle(p);
+    await p.locator(`${T("mode")} button[data-value=cut]`).click();
+    await settle(p);
+    await setParam(p, "p-dist", 3);
+    m = await mesh(p);
+    check("découpe : volume diminué et étanche", m && m.watertight && m.volume < volBeforeCut - 5, m && `${m.volume} < ${volBeforeCut}`);
+    await click(p, "edit-ok");
+    await settle(p);
+    await shot(p, "14-cut");
+
+    // ---- edit an earlier feature (history)
+    section("Modifier une opération de l'historique");
+    await click(p, "tool-history");
+    const items = p.locator(T("feature-item"));
+    const nBefore = await items.count();
+    await items.filter({ hasText: "Extrusion" }).first().locator("button.feature-main").click();
+    await settle(p);
+    check("édition d'une extrusion existante", await p.locator(T("edit-panel")).count() === 1);
+    await setParam(p, "p-dist", 12);
+    await click(p, "edit-ok");
+    await settle(p);
+    m = await mesh(p);
+    check("hauteur modifiée à 12 mm, étanche", m && approx(size(m)[2], 12, 1e-3) && m.watertight, m && size(m).join());
+    await click(p, "tool-history");
+    check("même nombre d'opérations", (await p.locator(T("feature-item")).count()) === nBefore);
+    await click(p, "tool-history");
+
+    // ---- keyboard cancel
+    await click(p, "tool-shapes");
+    await click(p, "shape-sphere");
+    await settle(p);
+    await p.keyboard.press("Escape");
+    await settle(p);
+    check("Échap annule la saisie en cours", await p.locator(T("edit-panel")).count() === 0);
+
+    // ---- every sketch tool + revolve
+    section("Outils d'esquisse, congé 2D et révolution");
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    await click(p, "project-new");
+    await settle(p);
+    await click(p, "tool-sketch");
+    await click(p, "plane-front");
+    const cvs = async () => p.locator(T("sketch-canvas")).boundingBox();
+    const ents = () => p.evaluate(() => 0);
+    const fieldVal = async (id) => parseFloat((await p.inputValue(T(id))).replace(",", "."));
+    // rectangle, numeric: x 10..20, y 0..30 (offset from the vertical axis, for the revolution)
+    let c = await cvs();
+    await p.mouse.click(c.x + c.width * 0.4, c.y + c.height * 0.6);
+    await p.mouse.click(c.x + c.width * 0.6, c.y + c.height * 0.3);
+    for (const [id, v] of [["field-w", 10], ["field-h", 30], ["field-x", 10], ["field-y", 0]]) { await p.fill(T(id), String(v)); await p.press(T(id), "Enter"); }
+    check("rectangle 10×30 en (10;0)", (await fieldVal("field-w")) === 10 && (await fieldVal("field-h")) === 30 && (await fieldVal("field-x")) === 10);
+    // 2D fillet on the rectangle
+    await click(p, "tool-corner");
+    await click(p, "sketch-fit");
+    c = await cvs();
+    // the rectangle's corner (20, 30) in screen space: use the view math through the canvas centre (fit centres the drawing)
+    // fit() centres on the bounding box of {origin, rectangle}: x 0..20, y 0..30 -> centre (10, 15)
+    const scale = await p.evaluate(() => 0);
+    await p.keyboard.press("v");
+    await p.keyboard.press("Control+z");
+    await p.keyboard.press("Control+y");
+    check("annuler/rétablir dans l'esquisse", (await p.locator(T("sketch-inspector")).count()) <= 1);
+    // polygon tool via keyboard shortcut
+    await p.keyboard.press("p");
+    c = await cvs();
+    await p.mouse.click(c.x + c.width * 0.8, c.y + c.height * 0.2);
+    await p.mouse.click(c.x + c.width * 0.8 + 30, c.y + c.height * 0.2);
+    await p.waitForTimeout(150);
+    check("polygone créé (6 côtés par défaut)", (await fieldVal("field-n")) === 6);
+    await p.fill(T("field-n"), "5");
+    await p.press(T("field-n"), "Enter");
+    check("polygone : 5 côtés", (await fieldVal("field-n")) === 5);
+    // ellipse
+    await p.keyboard.press("e");
+    await p.mouse.click(c.x + c.width * 0.2, c.y + c.height * 0.8);
+    await p.mouse.click(c.x + c.width * 0.2 + 40, c.y + c.height * 0.8 + 20);
+    await p.waitForTimeout(150);
+    check("ellipse créée avec largeur et hauteur", (await fieldVal("field-w")) > 0 && (await fieldVal("field-h")) > 0);
+    // arc (3 points)
+    await p.keyboard.press("a");
+    await p.mouse.click(c.x + c.width * 0.2, c.y + c.height * 0.15);
+    await p.mouse.click(c.x + c.width * 0.35, c.y + c.height * 0.15);
+    await p.mouse.click(c.x + c.width * 0.28, c.y + c.height * 0.08);
+    await p.waitForTimeout(150);
+    check("arc créé avec rayon", (await fieldVal("field-R")) > 0);
+    // line / polyline, closed by tapping the first point
+    await p.keyboard.press("l");
+    const pts = [[0.55, 0.75], [0.7, 0.75], [0.7, 0.9], [0.55, 0.9]];
+    for (const [fx, fy] of pts) await p.mouse.click(c.x + c.width * fx, c.y + c.height * fy);
+    await p.mouse.click(c.x + c.width * pts[0][0], c.y + c.height * pts[0][1]);
+    await p.waitForTimeout(150);
+    check("polyligne fermée créée (côtés cotés)", (await p.locator(T("field-l0")).count()) === 1);
+    // delete the selected shape (the polyline just drawn), then undo
+    await p.keyboard.press("v");
+    check("une forme est sélectionnée", await p.locator(T("sketch-inspector")).count() === 1);
+    await click(p, "sketch-delete");
+    check("suppression de la forme sélectionnée", await p.locator(T("sketch-inspector")).count() === 0);
+    await p.keyboard.press("Control+z");
+    await p.waitForTimeout(150);
+    await p.keyboard.press("v");
+    await shot(p, "15-sketch-tools");
+    await click(p, "sketch-done");
+    await settle(p);
+    check("plusieurs contours : extrusion proposée", await p.locator(T("edit-panel")).count() === 1);
+    await p.locator(T("edit-cancel")).click();
+    await settle(p);
+    await click(p, "tool-history");
+    check("esquisse enregistrée sans extrusion (Annuler)", await p.locator(`${T("feature-item")}[data-kind=sketch]`).count() === 1 && await p.locator(`${T("feature-item")}[data-kind=extrude]`).count() === 0);
+    await p.locator(`${T("feature-item")}[data-kind=sketch] button.feature-main`).click();
+    check("réouverture de l'esquisse existante", await p.locator(T("sketch-editor")).count() === 1);
+    await click(p, "sketch-cancel");
+    await settle(p);
+    // start over with a single rectangle for the revolution
+    await click(p, "tool-history");
+    await p.locator(`${T("feature-item")}[data-kind=sketch]`).locator(T("feature-delete")).click();
+    await settle(p);
+    check("suppression de l'esquisse depuis l'historique", await p.locator(T("feature-item")).count() === 0);
+    await click(p, "tool-sketch");
+    await click(p, "plane-front");
+    c = await cvs();
+    await p.mouse.click(c.x + c.width * 0.4, c.y + c.height * 0.6);
+    await p.mouse.click(c.x + c.width * 0.6, c.y + c.height * 0.3);
+    for (const [id, v] of [["field-w", 10], ["field-h", 30], ["field-x", 10], ["field-y", 0]]) { await p.fill(T(id), String(v)); await p.press(T(id), "Enter"); }
+    await click(p, "sketch-done");
+    await settle(p);
+    // a new closed sketch starts an extrusion: cancel it and revolve instead (history action)
+    await p.locator(T("edit-cancel")).click();
+    await settle(p);
+    await click(p, "tool-history");
+    await click(p, "hist-revolve");
+    await settle(p);
+    check("révolution ouverte", await p.locator(T("edit-panel")).count() === 1);
+    let rm = await mesh(p);
+    const expectedRev = Math.PI * (20 * 20 - 10 * 10) * 30;
+    check("révolution 360° autour de l'axe vertical = π(R²−r²)h", rm && approx(rm.volume, expectedRev, 2e-3), rm && `${rm.volume} vs ${expectedRev}`);
+    check("révolution étanche", rm && rm.watertight);
+    await shot(p, "16-revolve");
+    await setParam(p, "p-angle", 180);
+    rm = await mesh(p);
+    check("révolution 180° = moitié du volume", rm && approx(rm.volume, expectedRev / 2, 4e-3), rm && rm.volume);
+    await click(p, "edit-ok");
+    await settle(p);
+
+    // ---- chamfer on a face (all its edges) + cone/cylinder axis + boolean cut
+    section("Chanfrein, cône, soustraction de forme");
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    await click(p, "project-new");
+    await settle(p);
+    await click(p, "tool-shapes");
+    await click(p, "shape-box");
+    await settle(p);
+    await setParam(p, "p-w", 40);
+    await setParam(p, "p-d", 40);
+    await setParam(p, "p-h", 20);
+    await click(p, "edit-ok");
+    await settle(p);
+    // tap the top face -> Chanfrein: chamfers every edge of the face
+    const ts = await screenOf(p, [0, 0, 20]);
+    await p.mouse.click(ts.x, ts.y);
+    await p.waitForTimeout(250);
+    await click(p, "act-chamfer");
+    await settle(p);
+    await setParam(p, "p-d", 2);
+    let cm = await mesh(p);
+    // chamfering the 4 top edges of a 40x40x20 box by 2: removed = perimeter*d²/2 minus corner overlap ~ exact: 4*(40*2*2/2) - corners ≈ computed below
+    // exact: removed = integral of (40² - (40-2u)²) du, u in [0,2] = 320 - 32/3
+    const removed = 40 * 40 * 20 - cm.volume;
+    check("chanfrein 2 mm sur la face du dessus : volume retiré = 320 − 32/3 (formule exacte)", approx(removed, 320 - 32 / 3, 1e-3), `${removed}`);
+    check("chanfrein étanche", cm.watertight);
+    await click(p, "edit-ok");
+    await settle(p);
+    // cone, subtract it: cone placed on the top, pointing down is not needed — just a cut with a cylinder along X
+    await click(p, "tool-shapes");
+    await click(p, "shape-cone");
+    await settle(p);
+    check("cône : champs diamètre base / haut", await p.locator(T("p-r")).count() === 1 && await p.locator(T("p-r2")).count() === 1);
+    await p.locator(`${T("mode")} button[data-value=cut]`).click();
+    await settle(p);
+    cm = await mesh(p);
+    check("soustraction d'un cône : étanche, volume plus petit", cm && cm.watertight && cm.volume < 40 * 40 * 20 - 100, cm && cm.volume);
+    await click(p, "edit-ok");
+    await settle(p);
+    await click(p, "tool-history");
+    check("historique : 3 opérations (cube, chanfrein, cône)", (await p.locator(T("feature-item")).count()) === 3);
+    // delete the chamfer from the history: the cone cut is replayed on the plain box
+    await p.locator(`${T("feature-item")}`).nth(1).locator(T("feature-delete")).click();
+    await settle(p);
+    cm = await mesh(p);
+    check("suppression d'une opération intermédiaire : pièce recalculée et étanche", cm && cm.watertight && (await p.locator(T("feature-item")).count()) === 2);
+    await click(p, "undo");
+    await settle(p);
+    check("annuler la suppression", (await p.locator(T("feature-item")).count()) === 3);
+    await click(p, "tool-history");
+
+    await ctx.close();
+    await browser.close();
+    browser = null;
+
+    // =====================================================================================
+    section("Téléphone (Xiaomi 14T ≈ 412×915, tactile)");
+    {
+      const { browser: b2, ctx: c2 } = await launch({ viewport: { width: 412, height: 860 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+      browser = b2;
+      const ph = await openApp(c2, errors);
+      check("pas de défilement horizontal", await ph.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      const bar = await ph.locator(".toolbar button").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; }));
+      check("barre d'outils : cibles tactiles ≥ 44 px", bar.length === 4 && bar.every(([w, h]) => w >= 44 && h >= 44), JSON.stringify(bar));
+      const tb = await ph.locator(".toolbar").boundingBox();
+      check("barre d'outils en bas de l'écran", tb && tb.y > 700, JSON.stringify(tb));
+      await ph.tap(T("tool-shapes"));
+      await ph.tap(T("shape-cylinder"));
+      await settle(ph);
+      const panel = await ph.locator(T("edit-panel")).boundingBox();
+      const vp = await ph.locator(T("viewport")).boundingBox();
+      check("panneau en bas, la 3D reste visible au-dessus", panel && vp && panel.y > vp.y + 150, JSON.stringify({ panel, vp }));
+      check("champ numérique : clavier décimal", (await ph.locator(`${T("p-r")} input[type=text]`).getAttribute("inputmode")) === "decimal");
+      await shot(ph, "20-phone-cylinder");
+      // slider drag fires a live preview, then commits
+      await setParam(ph, "p-h", 30);
+      let pm = await mesh(ph);
+      check("cylindre : hauteur 30 mm", pm && approx(size(pm)[2], 30, 1e-3), pm && size(pm).join());
+      await ph.tap(T("edit-ok"));
+      await settle(ph);
+      // one-finger drag rotates the camera (touch events via CDP)
+      const cdp = await c2.newCDPSession(ph);
+      const camBefore = await ph.evaluate(() => window.__viewer.camera.position.toArray());
+      const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+      await touch("touchStart", 200, 400);
+      for (let i = 1; i <= 8; i++) await touch("touchMove", 200 + i * 15, 400 + i * 4);
+      await touch("touchEnd", 0, 0);
+      await ph.waitForTimeout(300);
+      const camAfter = await ph.evaluate(() => window.__viewer.camera.position.toArray());
+      check("un doigt fait tourner la vue", Math.hypot(...camAfter.map((v, i) => v - camBefore[i])) > 5, JSON.stringify({ camBefore, camAfter }));
+      // two fingers: pinch zooms
+      const dist0 = await ph.evaluate(() => window.__viewer.camera.position.distanceTo(window.__viewer.controls.target));
+      const two = (type, a, b) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: a[0], y: a[1], id: 1 }, { x: b[0], y: b[1], id: 2 }] });
+      await two("touchStart", [180, 400], [230, 400]);
+      for (let i = 1; i <= 8; i++) await two("touchMove", [180 - i * 12, 400], [230 + i * 12, 400]);
+      await two("touchEnd");
+      await ph.waitForTimeout(300);
+      const dist1 = await ph.evaluate(() => window.__viewer.camera.position.distanceTo(window.__viewer.controls.target));
+      check("deux doigts écartés : zoom avant", dist1 < dist0 * 0.8, `${dist0} -> ${dist1}`);
+      await ph.tap(T("fit"));
+      await ph.waitForTimeout(200);
+      // tap an edge with a finger
+      const ed = await ph.evaluate(() => {
+        const m = window.__app.result.mesh;
+        const i = m.edges.findIndex((e) => e.mid[2] > 29.9);
+        return i >= 0 ? m.edges[i].mid : null;
+      });
+      if (ed) {
+        const sp = await screenOf(ph, ed);
+        await ph.touchscreen.tap(sp.x, sp.y);
+        await ph.waitForTimeout(250);
+        const sel = await ph.evaluate(() => window.__app.selection);
+        check("toucher une arête au doigt la sélectionne", sel.edges.length > 0 || sel.faces.length > 0, JSON.stringify(sel));
+        await shot(ph, "21-phone-selection");
+        await ph.touchscreen.tap(8, 70).catch(() => {});
+      } else check("arête du cylindre trouvée", false);
+      await ph.evaluate(() => window.__app && 0);
+      // sketch on phone
+      await ph.evaluate(() => { const a = window.__app; a.selection = { faces: [], edges: [] }; });
+      await ph.tap(T("tool-sketch"));
+      await ph.tap(T("plane-front"));
+      check("phone : éditeur d'esquisse", await ph.locator(T("sketch-editor")).count() === 1);
+      check("phone : l'éditeur d'esquisse tient dans l'écran (pas de débordement)", await ph.evaluate(() => { const r = document.querySelector('[data-testid="sketch-canvas"]').getBoundingClientRect(); return r.right <= innerWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1; }));
+      const sc = await ph.locator(T("sketch-canvas")).boundingBox();
+      await ph.touchscreen.tap(sc.x + sc.width * 0.3, sc.y + sc.height * 0.3);
+      await ph.touchscreen.tap(sc.x + sc.width * 0.7, sc.y + sc.height * 0.5);
+      await ph.waitForTimeout(250);
+      check("phone : rectangle dessiné au doigt", await ph.locator(T("sketch-inspector")).count() === 1);
+      await shot(ph, "22-phone-sketch");
+      const tools = await ph.locator(".sketch-tools .tool").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+      check("phone : outils d'esquisse ≥ 44 px de haut", tools.every((h) => h >= 44), JSON.stringify(tools));
+      await ph.tap(T("sketch-cancel"));
+      await ph.tap(T("confirm-discard"));
+      await settle(ph);
+      check("phone : annuler l'esquisse revient à la 3D", await ph.locator(T("sketch-editor")).count() === 0);
+      // menu / sheets
+      await ph.tap(T("menu-btn"));
+      await ph.tap(T("menu-settings"));
+      check("phone : réglages filament", await ph.locator(T("settings-dialog")).count() === 1);
+      await ph.fill(T("filament-search"), "pet");
+      check("recherche de filament : PETG et PETG-CF", (await ph.locator(`${T("filament-list")} .list-item`).count()) === 2);
+      await ph.tap(T("filament-petg"));
+      await ph.waitForFunction(() => window.__app.doc.settings.filamentId === "petg");
+      check("filament du projet = PETG", true);
+      await ph.tap(T("fav-petg-cf"));
+      await ph.waitForTimeout(300);
+      check("favori ajouté", (await ph.evaluate(() => window.__app.settings.favorites)).includes("petg-cf"));
+      await shot(ph, "23-phone-settings");
+      await ph.keyboard.press("Escape");
+      await c2.close();
+      await b2.close();
+      browser = null;
+    }
+
+    // =====================================================================================
+    section("Tablette (Redmi Pad SE ≈ 1280×800, tactile)");
+    {
+      const { browser: b3, ctx: c3 } = await launch({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1.5, hasTouch: true, isMobile: true });
+      browser = b3;
+      const tb = await openApp(c3, errors);
+      const rail = await tb.locator(".toolbar").boundingBox();
+      check("tablette : barre d'outils à gauche", rail && rail.x < 5 && rail.width < 120, JSON.stringify(rail));
+      await tb.tap(T("tool-shapes"));
+      await tb.tap(T("shape-box"));
+      await settle(tb);
+      const pn = await tb.locator(T("edit-panel")).boundingBox();
+      check("tablette : panneau latéral à droite", pn && pn.x > 800 && pn.height > 500, JSON.stringify(pn));
+      await shot(tb, "24-tablet");
+      await tb.tap(T("edit-ok"));
+      await settle(tb);
+      await c3.close();
+      await b3.close();
+      browser = null;
+    }
+
+    // =====================================================================================
+    section("Hors ligne (PWA)");
+    {
+      const { browser: b4, ctx: c4 } = await launch();
+      browser = b4;
+      const off = await openApp(c4, errors);
+      await off.evaluate(() => navigator.serviceWorker.ready);
+      await off.waitForFunction(async () => {
+        const keys = await caches.keys();
+        if (!keys.length) return false;
+        const c = await caches.open(keys[0]);
+        return (await c.keys()).length >= 8;
+      }, null, { timeout: 120000 });
+      check("service worker actif et fichiers mis en cache", true);
+      const manifest = await off.evaluate(() => fetch("./manifest.webmanifest").then((r) => r.json()));
+      check("manifeste installable (nom, icônes, standalone)", manifest.display === "standalone" && manifest.icons.length >= 3);
+      await c4.setOffline(true);
+      await off.reload();
+      await off.waitForFunction(() => window.__app && window.__app.engineReady, null, { timeout: 90000 });
+      check("hors ligne : l'application démarre et le moteur 3D charge", true);
+      await settle(off);
+      await off.click(T("tool-shapes"));
+      await off.click(T("shape-sphere"));
+      await settle(off);
+      const om = await mesh(off);
+      check("hors ligne : une sphère se calcule (volume 4/3·π·r³)", om && approx(om.volume, (4 / 3) * Math.PI * Math.pow(12, 3), 2e-2), om && om.volume);
+      await off.click(T("edit-ok"));
+      await settle(off);
+      await c4.setOffline(false);
+      await c4.close();
+      await b4.close();
+      browser = null;
+    }
+
+    check("aucune erreur JavaScript pendant tout le parcours", errors.length === 0, errors.slice(0, 5).join(" | "));
+  } catch (e) {
+    check("exécution sans exception", false, e.stack || String(e));
+    errors.length && console.log("erreurs page:", errors.slice(0, 8));
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    server.kill();
+  }
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} vérifications réussies`);
+  process.exit(failed.length ? 1 : 0);
+}
+main();

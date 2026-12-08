@@ -171,7 +171,9 @@ export class Engine {
   exportStl(tolerance: number) {
     const shape = this.shape;
     if (!shape) throw new FeatureError("Rien à exporter : la pièce est vide.");
-    const mesh = meshShape(shape, { tolerance, angularTolerance: 0.15, detail: false });
+    // the angular limit follows the requested precision, otherwise small round holes would not get finer
+    const angularTolerance = Math.min(0.3, Math.max(0.05, tolerance * 3));
+    const mesh = meshShape(shape, { tolerance, angularTolerance, detail: false });
     return {
       bytes: toBinaryStl(mesh),
       triangles: mesh.triangles,

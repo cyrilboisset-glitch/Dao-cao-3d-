@@ -64,6 +64,9 @@ export class Viewer {
   private interacting = false;
   private dprTimer: ReturnType<typeof setTimeout> | null = null;
   private measureMode = false;
+  /** True while the camera has not been moved by the user: the view then follows the part's size. */
+  private autoFrame = true;
+  private framing = false;
   private pointerDown: { x: number; y: number; t: number; multi: boolean } | null = null;
   private touches = new Set<number>();
   private ro: ResizeObserver;
@@ -104,6 +107,7 @@ export class Viewer {
     this.controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
     this.controls.addEventListener("change", () => {
+      if (!this.framing) this.autoFrame = false;
       this.updateClipping();
       this.requestRender();
       this.onViewChange();
@@ -146,6 +150,7 @@ export class Viewer {
     this.persp.updateProjectionMatrix();
     this.updateOrthoFrustum();
     for (const m of this.lineMaterials) m.resolution.set(w, h);
+    this.autoFrameIfNeeded();
     this.requestRender();
     this.onViewChange();
   }
@@ -243,6 +248,34 @@ export class Viewer {
   }
 
   private placeCamera(dir: THREE.Vector3) {
+    this.framing = true;
+    this.autoFrame = true;
+    try { this.placeCameraInner(dir); } finally { this.framing = false; }
+  }
+
+  /** True when the whole part is visible and not tiny in the view. */
+  private partFits(): boolean {
+    const b = this.mesh?.bbox;
+    if (!b) return true;
+    this.camera.updateMatrixWorld(true);
+    let lo = Infinity, hi = -Infinity, ymin = Infinity, ymax = -Infinity, xmin = Infinity, xmax = -Infinity;
+    for (const x of [b.min[0], b.max[0]]) for (const y of [b.min[1], b.max[1]]) for (const z of [b.min[2], b.max[2]]) {
+      const p = new THREE.Vector3(x, y, z).project(this.camera);
+      xmin = Math.min(xmin, p.x); xmax = Math.max(xmax, p.x); ymin = Math.min(ymin, p.y); ymax = Math.max(ymax, p.y);
+    }
+    lo = Math.min(xmin, ymin); hi = Math.max(xmax, ymax);
+    const span = Math.max(xmax - xmin, ymax - ymin);
+    return lo > -0.97 && hi < 0.97 && span > 0.35;
+  }
+
+  /** Re-frames the part when the user has not navigated and it no longer fits the view (or became tiny). */
+  private autoFrameIfNeeded() {
+    if (!this.autoFrame || !this.mesh?.bbox || this.partFits()) return;
+    this.frameBounds(this.mesh);
+    this.fit();
+  }
+
+  private placeCameraInner(dir: THREE.Vector3) {
     const dist = this.radius / Math.sin(THREE.MathUtils.degToRad(this.persp.fov / 2)) * 1.15;
     this.controls.target.copy(this.target);
     this.camera.position.copy(this.target).addScaledVector(dir, dist);
@@ -307,6 +340,7 @@ export class Viewer {
       mesh.faces.forEach((f, i) => {
         for (let t = f.triStart; t < f.triStart + f.triCount; t++) this.triFace[t] = i;
       });
+      this.autoFrameIfNeeded();
     }
     this.requestRender();
   }

@@ -21,7 +21,7 @@ kbd { background: var(--panel2); border: 1px solid var(--line); border-radius: 4
 .grow { flex: 1 1 auto; min-width: 0; }
 
 /* ---- app grid ---------------------------------------------------------------- */
-.app { position: fixed; inset: 0; display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: 1fr; grid-template-areas: "top" "main" "tools"; padding: var(--safe-t) var(--safe-r) 0 var(--safe-l); }
+.app { position: fixed; inset: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main" "tools"; padding: var(--safe-t) var(--safe-r) 0 var(--safe-l); }
 .topbar { grid-area: top; display: flex; align-items: center; gap: 4px; padding: 4px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .main { grid-area: main; position: relative; min-height: 0; display: flex; }
 .toolbar { grid-area: tools; display: flex; background: var(--panel); border-top: 1px solid var(--line); padding-bottom: var(--safe-b); }
@@ -41,7 +41,7 @@ kbd { background: var(--panel2); border: 1px solid var(--line); border-radius: 4
 .save.unsaved, .save.saving { color: var(--warn); } .save.error { color: var(--bad); }
 
 @media (min-width: 820px) and (min-height: 480px) {
-  .app { grid-template-columns: auto 1fr; grid-template-rows: auto 1fr; grid-template-areas: "top top" "tools main"; }
+  .app { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "top top" "tools main"; }
   .app.editing { grid-template-areas: "top top" "main main"; }
   .toolbar { flex-direction: column; border-top: 0; border-right: 1px solid var(--line); padding-bottom: 0; justify-content: flex-start; }
   .toolbar button { flex: none; width: 78px; }
@@ -158,9 +158,9 @@ details.more { margin-top: 6px; } details.more summary { cursor: pointer; color:
 .toast.error { border-color: var(--bad); background: #3a1d24; } .toast.ok { border-color: var(--ok); }
 
 /* ---- sketch editor ---------------------------------------------------------------- */
-.sketch-editor { grid-area: 1 / 1 / -1 / -1; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
-.sketch-top { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
-.sketch-title { flex: 1; display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; min-width: 0; font-size: 13px; color: var(--mut); }
+.sketch-editor { grid-area: 1 / 1 / -1 / -1; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; background: var(--bg); }
+.sketch-top { display: flex; align-items: center; gap: 6px; padding: 6px 8px; min-width: 0; background: var(--panel); border-bottom: 1px solid var(--line); }
+.sketch-title { flex: 1; display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; min-width: 0; overflow: hidden; font-size: 13px; color: var(--mut); }
 .sketch-title b { color: var(--txt); font-size: 15px; }
 .chip-state { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); }
 .chip-state.ok { color: var(--ok); border-color: var(--ok); } .chip-state.warn { color: var(--warn); border-color: var(--warn); }
@@ -186,3 +186,6 @@ details.more { margin-top: 6px; } details.more summary { cursor: pointer; color:
   .sketch-inspector { order: 3; width: 290px; max-height: none; border-top: 0; border-left: 1px solid var(--line); }
   .fields { grid-template-columns: 1fr; }
 }
+
+/* ---- 3D measure labels ---------------------------------------------------------- */
+.measure-label { position: absolute; z-index: 3; transform: translate(-50%, -140%); pointer-events: none; background: rgba(255,210,63,.96); color: #1a1300; font-weight: 700; font-size: 13px; padding: 2px 8px; border-radius: 6px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
