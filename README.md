@@ -1,39 +1,122 @@
-# Dao-cao-3d
+# DAO 3D — conception de pièces, hors ligne, export STL
 
-CAD/DAO 3D app (installable PWA, offline) to design industrial parts and export them as STL
-for a 3D printer (Elegoo Centauri Carbon 2). Targets: Android phone, tablet, Windows PC.
-UI in French, code and comments in English.
+Application de CAO/DAO 3D **installable (PWA) et utilisable hors ligne** pour dessiner des pièces
+industrielles et les exporter en **STL binaire (mm)** pour l'imprimante **Elegoo Centauri Carbon 2**.
+Cibles : téléphone Android (Xiaomi 14T), tablette (Redmi Pad SE), PC Windows.
+Interface en français, code et commentaires en anglais.
 
-Stack under evaluation: TypeScript, Three.js (display), OpenCascade B-rep kernel compiled to
-WebAssembly through [Replicad](https://replicad.xyz), running in a web worker.
+Moteur géométrique : OpenCascade (B-rep exact) compilé en WebAssembly via [Replicad](https://replicad.xyz),
+dans un *web worker*. Affichage : Three.js. Interface : Preact + TypeScript.
 
-## Status
+## Ce que fait la phase 1
 
-- **Step 0 — engine validation prototype**: done on a Linux server, **to be run on the Redmi Pad SE**
-  (see `prototype/`). No decision on the engine is final until that test is done.
-- Phase 1 plan: `docs/PLAN-PHASE-1.md` (waiting for approval).
+| Domaine | Fonctions |
+|---|---|
+| Formes 3D | cube, cylindre, sphère, cône ; ajouter / enlever / intersection ; position et axe réglables |
+| Esquisse 2D | ligne/polyligne, rectangle, cercle, arc (3 points), polygone régulier, ellipse, **congé 2D**, accroche grille + points + alignement, cotes modifiables au clavier numérique, poignées à glisser, défaire/refaire, plans Dessus / Face / Côté ou **directement sur une face** de la pièce |
+| Opérations | extrusion (sens, symétrique, traversante), révolution (angle, axe), trous (simple, lamé, fraisé, borgne/traversant), **congé et chanfrein 3D** en touchant une arête ou une face (curseur + saisie, aperçu en direct) |
+| Navigation | tactile 1 doigt = tourner, 2 doigts = zoomer/déplacer ; souris ; vues prédéfinies ; perspective / orthographique ; ajuster la vue |
+| Mesures | distance, angle, dimensions hors tout ; **contrôle d'étanchéité** du maillage |
+| Projet | historique des opérations modifiable (toucher une opération pour la rééditer, la supprimer), annuler/rétablir partout, **enregistrement automatique** (IndexedDB), plusieurs projets, export/import (`.dao3d.json`), capture PNG |
+| Impression | **export STL binaire**, précision réglable (0,1 / 0,05 / 0,02 / 0,01 mm), vérification du plateau 256³ de la Centauri Carbon 2, avertissement si le maillage n'est pas étanche |
+| Filaments | PLA (défaut), PLA+, PLA-CF, PETG, PETG-CF, ABS, ASA, TPU, Nylon, PC + filaments personnalisés ; favoris ★ ; recherche ; dernier filament mémorisé |
 
-## Run the prototype
+### Ce qui n'est PAS dans la phase 1 (voir « Évolutions »)
+
+Contraintes d'esquisse et variables nommées, filetages, coque, symétrie/répétitions, bibliothèque de pièces,
+import STL, 3MF/OBJ, volume→masse, assemblages, mises en plan, STEP, SVG/DXF, mode formation.
+L'architecture est prête pour elles (voir plus bas) mais rien de cela n'est codé.
+
+## Lancer
 
 ```bash
-cd prototype
 npm install
-npm run dev        # development server (http://localhost:5173, also reachable on the LAN)
-npm run build      # static build in prototype/dist
-npm run preview    # serve the build
+npm run dev          # serveur de développement (http://localhost:5173, accessible sur le réseau local)
+npm run build        # build de production dans dist/ (inclut le service worker hors ligne)
+npm run preview      # sert dist/
 ```
 
-Open it, wait for "Moteur prêt", move the fillet slider, then press **Lancer le test complet**
-and **Copier le rapport**. The report (timings, device info, verdict) is what decides step 0.
+### Installer sur le téléphone / la tablette
 
-## What the prototype exercises
+Une PWA ne s'installe qu'en **HTTPS** (ou `localhost`). Le plus simple : GitHub Pages.
 
-2D sketch with 2D fillet → extrusion → boolean cut (holes, counterbore) → boolean union →
-revolution → intersection → 3D fillet → chamfer → display meshing → watertight check →
-binary STL export; plus a 36-hole plate (heavy case) and a live fillet slider (20 successive
-rebuilds). Everything runs in a web worker; the UI thread only draws.
+1. Dans le dépôt GitHub : *Settings → Pages → Source : GitHub Actions*.
+2. Fusionner la branche de développement dans `main` : le workflow `.github/workflows/pages.yml`
+   construit et publie l'application.
+3. Ouvrir l'adresse `https://<utilisateur>.github.io/Dao-cao-3d-/` dans Chrome, attendre « Moteur prêt »
+   (premier chargement ≈ 7 Mo compressés), puis menu ⋮ → **Installer l'application**.
+4. Passer en mode avion et relancer l'icône : tout doit fonctionner.
 
-## Licences to keep in mind
+## Tests
 
-`replicad-opencascadejs` (OpenCascade compiled to WASM) is LGPL-2.1. Fine for a personal tool;
-to be re-checked before any distribution (e.g. as part of a paid training product).
+```bash
+npm test             # 74 tests unitaires (moteur, esquisse, topologie), en Node, sans navigateur
+npm run build && npm run test:e2e   # 100+ vérifications dans un vrai Chromium
+SHOTS=captures npm run test:e2e     # idem, en gardant des captures d'écran
+```
+
+Les tests unitaires comparent les volumes à des **formules exactes** (cube, congé, chanfrein, trous,
+révolution via Pappus…) et vérifient l'étanchéité et l'orientation du STL (volume signé).
+Le test de bout en bout pilote l'application construite : téléphone (tactile, CDP), tablette,
+PC, hors ligne (service worker, mode avion simulé), export STL relu et analysé.
+
+## Architecture
+
+```
+src/model      données pures : types, document (liste d'opérations), profils imprimante/filament, topologie
+src/sketch     géométrie 2D, entités d'esquisse, analyse des contours (imbrication = matière/trou)
+src/engine     moteur : build.ts (opérations → Replicad), mesh.ts (maillage, étanchéité, STL),
+               engine.ts (rejeu avec cache), worker.ts + client.ts (thread séparé)
+src/ui         viewer.ts (Three.js), SketchEditor, EditPanel, App, Dialogs, ViewerPane
+src/app.ts     état de l'application, historique, sessions d'édition, autosave
+src/storage.ts IndexedDB (projets + réglages), repli mémoire
+vite.config.ts build + génération du service worker (précache, dont le WASM)
+```
+
+Principes qui garantissent la fiabilité :
+
+- **Le projet est une liste d'opérations** (paramètres en mm), pas un maillage. La pièce est recalculée en
+  rejouant la liste ; un cache de points de reprise ne recalcule que ce qui change.
+- **Échec sûr** : une opération qui échoue, ou qui rend un solide non étanche (OpenCascade peut le faire
+  sans lever d'erreur), est refusée avec un message clair ; la dernière pièce valide est conservée.
+- **Références géométriques, pas d'indices** : une arête arrondie est retrouvée par sa position/longueur,
+  un trou par son point et sa normale ; modifier une opération ancienne ne casse pas les suivantes.
+- **Calcul en worker** ; pendant qu'on glisse un curseur, maillage léger (tolérance 0,25 mm), maillage fin au relâchement.
+
+## Données et valeurs
+
+- Imprimante : Elegoo Centauri Carbon 2, volume 256 × 256 × 256 mm, buse trempée 350 °C, enceinte fermée
+  (source : page produit Elegoo — **à re-vérifier auprès du constructeur**).
+- **Jeux de fonctionnement** (filetages, charnières, glissières, détentes) : *aucune valeur n'est codée*. Ils seront
+  des paramètres par filament (phase 2), des points de départ à corriger avec une pièce d'essai imprimée.
+- Pas de filetage métrique grossier (M3 0,5 · M4 0,7 · M5 0,8 · M6 1,0 · M8 1,25 · M10 1,5 · M12 1,75) :
+  stockés dans `src/model/profiles.ts` pour la phase 2 ; toute autre valeur normalisée devra être vérifiée et sourcée avant codage.
+
+## Limites connues (à lire)
+
+- **La Redmi Pad SE n'a pas été testée** (aucun accès à l'appareil). Les tests tactiles ont été faits dans
+  Chromium émulant un téléphone et une tablette, avec événements tactiles réels (CDP), mais pas sur le matériel.
+  La vitesse de calcul sur la tablette reste à mesurer (prototype `prototype/` + rapport).
+- Aucune pièce n'a été imprimée : le STL est vérifié (étanche, orientation sortante, dimensions, volume), mais
+  l'essai réel sur la Centauri Carbon 2 reste l'épreuve finale.
+- Les mesures se font sur le maillage affiché (≈ 0,05 mm), pas sur la géométrie exacte.
+- Le clavier numérique est celui du système (`inputmode="decimal"`), pas un clavier maison.
+- Pas de rotation libre des formes (axe X/Y/Z pour cylindre et cône ; autres orientations : esquisse + révolution).
+- Premier chargement : ≈ 7 Mo (moteur), puis tout est local.
+
+## Évolutions prévues (architecture déjà en place)
+
+- Phase 2 : solveur de contraintes (les cotes sont déjà des valeurs stockées), variables nommées, arbre
+  d'opérations éditable (déjà la base du document), filetages, coque, symétrie/répétitions, bibliothèque de pièces,
+  import STL, 3MF/OBJ, volume/masse, fixations, charnières.
+- Phase 3 : assemblages, mises en plan 2D, STEP, SVG/DXF. Phase 4 : mode formation.
+
+## Licences
+
+`replicad-opencascadejs` (OpenCascade compilé en WASM) est sous **LGPL-2.1** : correct pour un outil personnel,
+à revérifier avant toute distribution (par ex. dans un produit de formation payant). Three.js, Preact, Replicad : MIT.
+
+## Prototype de l'étape 0
+
+`prototype/` : banc d'essai du moteur (vitesse, congé en direct, étanchéité). Conservé pour mesurer la tablette :
+`cd prototype && npm install && npm run dev`, puis « Lancer le test complet » et « Copier le rapport ».

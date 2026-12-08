@@ -556,6 +556,160 @@ async function main() {
     check("annuler la suppression", (await p.locator(T("feature-item")).count()) === 3);
     await click(p, "tool-history");
 
+    // ---- views, ortho, angle measure
+    section("Vues, orthographique, mesure d'angle");
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    await click(p, "project-new");
+    await settle(p);
+    await click(p, "tool-shapes");
+    await click(p, "shape-box");
+    await settle(p);
+    await setParam(p, "p-w", 30);
+    await setParam(p, "p-d", 20);
+    await click(p, "edit-ok");
+    await settle(p);
+    await click(p, "views-btn");
+    await click(p, "view-top");
+    await p.waitForTimeout(300);
+    let cam = await p.evaluate(() => window.__viewer.camera.position.toArray());
+    check("vue de dessus : caméra au-dessus de la pièce", cam[2] > 40 && Math.abs(cam[0]) < 2 && Math.abs(cam[1]) < 2, JSON.stringify(cam));
+    await p.keyboard.press("4");
+    await p.waitForTimeout(300);
+    cam = await p.evaluate(() => window.__viewer.camera.position.toArray());
+    check("raccourci 4 : vue de face (caméra sur −Y)", cam[1] < -40 && Math.abs(cam[0]) < 2, JSON.stringify(cam));
+    await click(p, "ortho");
+    await p.waitForTimeout(250);
+    check("bascule orthographique", await p.evaluate(() => window.__viewer.isOrtho));
+    check("bouton indique « Ortho »", (await p.locator(T("ortho")).innerText()) === "Ortho");
+    await p.keyboard.press("o");
+    check("raccourci O : retour en perspective", !(await p.evaluate(() => window.__viewer.isOrtho)));
+    await p.keyboard.press("2");
+    await p.waitForTimeout(300);
+    await click(p, "tool-measure");
+    await p.locator(`${T("measure-mode")} button[data-value=angle]`).click();
+    for (const v of [[15, -10, 10], [-15, -10, 10], [-15, 10, 10]]) {
+      const sp = await screenOf(p, v);
+      await p.mouse.click(sp.x, sp.y);
+      await p.waitForTimeout(200);
+    }
+    const ang = await p.evaluate(() => {
+      const m = window.__app.measure;
+      if (!m || m.points.length !== 3) return null;
+      const [a, b, c] = m.points;
+      const u = a.map((v, i) => v - b[i]), w = c.map((v, i) => v - b[i]);
+      const dot = u[0] * w[0] + u[1] * w[1] + u[2] * w[2];
+      return (Math.acos(dot / (Math.hypot(...u) * Math.hypot(...w))) * 180) / Math.PI;
+    });
+    check("angle mesuré entre 3 sommets = 90°", ang !== null && Math.abs(ang - 90) < 0.5, ang);
+    await shot(p, "17-angle");
+    await click(p, "measure-close");
+
+    // ---- sketch handles, 2D fillet, symmetric extrusion
+    section("Poignées, congé 2D, extrusion symétrique");
+    await click(p, "tool-sketch");
+    await click(p, "plane-top");
+    c = await cvs();
+    await p.mouse.click(c.x + c.width * 0.4, c.y + c.height * 0.4);
+    await p.mouse.click(c.x + c.width * 0.6, c.y + c.height * 0.6);
+    for (const [id, v] of [["field-w", 20], ["field-h", 20], ["field-x", -10], ["field-y", -10]]) { await p.fill(T(id), String(v)); await p.press(T(id), "Enter"); }
+    await click(p, "sketch-fit");
+    await p.keyboard.press("v");
+    const hs = await p.evaluate(() => window.__sketch.handles());
+    check("poignées de déplacement exposées", hs.length >= 2, JSON.stringify(hs).slice(0, 200));
+    // drag the handle sitting at the top-right corner (10,10) outwards
+    const hTR = await p.evaluate(() => { const h = window.__sketch.handles().find((q) => Math.abs(q.pos[0] - 10) < 1e-6 && Math.abs(q.pos[1] - 10) < 1e-6); return h ? window.__sketch.toScreen(h.pos) : null; });
+    check("poignée du coin (10;10) trouvée", !!hTR);
+    if (hTR) {
+      await p.mouse.move(hTR.x, hTR.y);
+      await p.mouse.down();
+      await p.mouse.move(hTR.x + 40, hTR.y - 40, { steps: 6 });
+      await p.mouse.up();
+      await p.waitForTimeout(200);
+      const w2 = await fieldVal("field-w");
+      check("glisser la poignée agrandit le rectangle", w2 > 20, w2);
+    }
+    await p.fill(T("field-w"), "20");
+    await p.press(T("field-w"), "Enter");
+    await p.fill(T("field-h"), "20");
+    await p.press(T("field-h"), "Enter");
+    await p.fill(T("field-x"), "-10");
+    await p.press(T("field-x"), "Enter");
+    await p.fill(T("field-y"), "-10");
+    await p.press(T("field-y"), "Enter");
+    await click(p, "sketch-fit");
+    await p.keyboard.press("f");
+    const corner = await p.evaluate(() => window.__sketch.toScreen([10, 10]));
+    await p.mouse.click(corner.x, corner.y);
+    await p.waitForTimeout(250);
+    check("outil congé 2D : réglage du rayon proposé", await p.locator(T("corner-r")).count() === 1);
+    await p.fill(`${T("corner-r")} input[type=text]`, "3");
+    await p.press(`${T("corner-r")} input[type=text]`, "Enter");
+    await p.waitForTimeout(200);
+    const rr = await p.evaluate(() => window.__sketch.entities().find((e) => e.type === "rect").r);
+    check("congé 2D : rayon 3 mm appliqué au rectangle", rr === 3, rr);
+    await click(p, "sketch-done");
+    await settle(p);
+    await p.locator(T("symmetric")).click();
+    await setParam(p, "p-dist", 10);
+    const sm = await mesh(p);
+    const wantArea = 20 * 20 - (4 - Math.PI) * 9;
+    const boxVol = 30 * 20 * 10;
+    check("extrusion symétrique : descend à z = −5 (le cube va de 0 à 10)", sm && approx(sm.bbox.min[2], -5, 1e-3) && approx(sm.bbox.max[2], 10, 1e-3), sm && JSON.stringify(sm.bbox));
+    check("étanche et volume cohérent (ajout au cube)", sm && sm.watertight && sm.volume > boxVol && sm.volume < boxVol + wantArea * 10, sm && sm.volume);
+    await click(p, "edit-ok");
+    await settle(p);
+
+    // ---- counterbore hole
+    section("Trou lamé et fraisé");
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    await click(p, "project-new");
+    await settle(p);
+    await click(p, "tool-shapes");
+    await click(p, "shape-box");
+    await settle(p);
+    await setParam(p, "p-w", 40);
+    await setParam(p, "p-d", 40);
+    await setParam(p, "p-h", 20);
+    await click(p, "edit-ok");
+    await settle(p);
+    const hp = await screenOf(p, [0, 0, 20]);
+    await p.mouse.click(hp.x, hp.y);
+    await p.waitForTimeout(250);
+    await click(p, "act-hole");
+    await settle(p);
+    await setParam(p, "p-dia", 6);
+    const simple = await mesh(p);
+    await p.locator(`${T("hole-type")} button[data-value=cbore]`).click();
+    await settle(p);
+    await setParam(p, "p-cbdia", 12);
+    await setParam(p, "p-cbdepth", 5);
+    const cb = await mesh(p);
+    check("trou lamé : plus de matière retirée qu'un trou simple, étanche", cb && cb.watertight && cb.volume < simple.volume - 100, cb && `${cb.volume} vs ${simple.volume}`);
+    // exact: through hole Ø6 (depth 20) + counterbore annulus (Ø12 - Ø6) over 5 mm
+    const wantCb = 40 * 40 * 20 - Math.PI * 9 * 20 - Math.PI * (36 - 9) * 5;
+    check("trou lamé : volume = formule exacte", cb && approx(cb.volume, wantCb, 1e-3), cb && `${cb.volume} vs ${wantCb}`);
+    await p.locator(`${T("hole-type")} button[data-value=csink]`).click();
+    await settle(p);
+    const cs = await mesh(p);
+    check("trou fraisé : étanche", cs && cs.watertight && cs.volume < simple.volume);
+    await shot(p, "18-countersink");
+    await click(p, "edit-ok");
+    await settle(p);
+
+    // ---- filament persisted with the project
+    await click(p, "menu-btn");
+    await click(p, "menu-settings");
+    await click(p, "filament-pla-cf");
+    await p.waitForFunction(() => window.__app.doc.settings.filamentId === "pla-cf");
+    await p.keyboard.press("Escape");
+    await p.waitForFunction(() => window.__app.saveState === "saved", null, { timeout: 10000 });
+    await p.reload();
+    await p.waitForFunction(() => window.__app && window.__app.engineReady, null, { timeout: 90000 });
+    await settle(p);
+    check("le filament du projet est conservé après rechargement", (await p.evaluate(() => window.__app.doc.settings.filamentId)) === "pla-cf");
+
     await ctx.close();
     await browser.close();
     browser = null;
@@ -577,6 +731,8 @@ async function main() {
       const panel = await ph.locator(T("edit-panel")).boundingBox();
       const vp = await ph.locator(T("viewport")).boundingBox();
       check("panneau en bas, la 3D reste visible au-dessus", panel && vp && panel.y > vp.y + 150, JSON.stringify({ panel, vp }));
+      await ph.waitForTimeout(400);
+      check("phone : la pièce reste entièrement visible au-dessus du panneau", await ph.evaluate(() => window.__viewer.partFits()));
       check("champ numérique : clavier décimal", (await ph.locator(`${T("p-r")} input[type=text]`).getAttribute("inputmode")) === "decimal");
       await shot(ph, "20-phone-cylinder");
       // slider drag fires a live preview, then commits

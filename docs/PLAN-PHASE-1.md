@@ -1,4 +1,14 @@
-# Phase 1 plan (draft, waiting for approval)
+# Phase 1 plan
+
+## État d'avancement
+
+Les étapes 1.1 à 1.9 sont **implémentées et testées** (74 tests unitaires, 100+ vérifications de bout en bout
+dans Chromium : téléphone, tablette, PC, hors ligne). L'étape 1.10 (polish) est faite pour les raccourcis PC,
+les messages d'erreur et le tactile ; **le passage de recette sur les trois appareils réels (Xiaomi 14T,
+Redmi Pad SE, PC) et l'impression d'essai sur la Centauri Carbon 2 restent à faire** par l'utilisateur.
+Écart au plan : « déplacer/pivoter » des formes se limite à la position et à l'axe X/Y/Z (pas de rotation libre).
+
+## Plan initial
 
 Rule: each step ends with something testable on the phone, the tablet and the PC, and a
 short report. No step starts before the previous one is approved.

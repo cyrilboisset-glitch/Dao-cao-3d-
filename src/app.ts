@@ -48,6 +48,8 @@ export interface AppState {
   fitTick: number;
   /** Preset view requested: name + tick. */
   viewReq: { name: ViewName; tick: number } | null;
+  /** The browser offers to install the app (Chrome/Edge "beforeinstallprompt"). */
+  canInstall: boolean;
 }
 
 export type ViewName = "iso" | "top" | "bottom" | "front" | "back" | "left" | "right";
@@ -62,7 +64,7 @@ export const state: AppState = {
   selection: { faces: [], edges: [] }, tapAt: null, tapPoint: null,
   edit: null, sketch: null, measure: null,
   ortho: false, showHistory: false, dialog: null, toasts: [], saveState: "saved",
-  settings: { ...DEFAULT_SETTINGS }, projects: [], fitTick: 0, viewReq: null,
+  settings: { ...DEFAULT_SETTINGS }, projects: [], fitTick: 0, viewReq: null, canInstall: false,
 };
 
 export function set(patch: Partial<AppState>) {
@@ -448,6 +450,31 @@ export async function importProjectText(text: string) {
   } catch (e) {
     toast((e as Error).message, "error");
   }
+}
+
+// ------------------------------------------------------------------- install --
+
+interface InstallEvent extends Event { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }> }
+let installEvent: InstallEvent | null = null;
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    installEvent = e as InstallEvent;
+    set({ canInstall: true });
+  });
+  window.addEventListener("appinstalled", () => {
+    installEvent = null;
+    set({ canInstall: false });
+    toast("Application installée.", "ok");
+  });
+}
+
+export async function installApp() {
+  const ev = installEvent;
+  if (!ev) return;
+  await ev.prompt();
+  installEvent = null;
+  set({ canInstall: false });
 }
 
 // ------------------------------------------------------------------- startup --

@@ -39,6 +39,28 @@ export function ViewerPane() {
     };
   }, []);
 
+  // ---- overlay panels (phones): keep the part centred in the uncovered area -------------------
+  useEffect(() => {
+    const update = () => {
+      const v = viewer.current, h = host.current;
+      if (!v || !h) return;
+      const panel = h.parentElement?.querySelector<HTMLElement>(":scope > .panel");
+      let bottom = 0, right = 0;
+      if (panel && getComputedStyle(panel).position === "absolute") {
+        const pr = panel.getBoundingClientRect(), hr = h.getBoundingClientRect();
+        if (pr.height >= hr.height - 2) right = Math.max(0, Math.round(hr.right - pr.left)); // full-height side panel
+        else bottom = Math.max(0, Math.round(hr.bottom - pr.top));
+      }
+      v.setInset(bottom, right);
+    };
+    const raf = requestAnimationFrame(update);
+    const panel = host.current?.parentElement?.querySelector<HTMLElement>(":scope > .panel");
+    const ro = new ResizeObserver(update);
+    if (host.current) ro.observe(host.current);
+    if (panel) ro.observe(panel);
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); };
+  }, [app.edit?.featureId, app.showHistory, !!app.measure]);
+
   // ---- state -> viewer --------------------------------------------------------
   useEffect(() => { viewer.current?.setMesh(app.result?.mesh ?? null); }, [app.result]);
   useEffect(() => { viewer.current?.setSelection(app.selection); }, [app.selection, app.result]);

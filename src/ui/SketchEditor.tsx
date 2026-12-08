@@ -351,6 +351,16 @@ export function SketchEditor() {
     ctx.fillText(`Grille ${String(g).replace(".", ",")} mm`, 10, h - 10);
   };
 
+  // test / debugging hook: world <-> screen mapping and the current entities
+  useEffect(() => {
+    (window as unknown as { __sketch: unknown }).__sketch = {
+      toScreen: (p: Vec2) => { const r = canvasRef.current!.getBoundingClientRect(); const [x, y] = toScreen(p); return { x: r.left + x, y: r.top + y }; },
+      entities: () => entitiesRef.current,
+      handles: () => entitiesRef.current.flatMap((e) => entityHandles(e).map((h) => ({ id: h.id, pos: h.pos, entity: e.id }))),
+    };
+    return () => { delete (window as unknown as { __sketch?: unknown }).__sketch; };
+  }, []);
+
   // ---- resize / initial fit -----------------------------------------------------------------
   useEffect(() => {
     const el = wrapRef.current!;
@@ -683,8 +693,8 @@ export function SketchEditor() {
             </button>
           ))}
           <div class="tool-sep" />
-          <button class="tool" onClick={undo} disabled={!past.current.length} data-testid="sketch-undo" aria-label="Annuler l'action"><IUndo size={22} /><span>Annuler</span></button>
-          <button class="tool" onClick={redo} disabled={!future.current.length} data-testid="sketch-redo" aria-label="Rétablir"><IRedo size={22} /><span>Rétablir</span></button>
+          <button class="tool" onClick={undo} disabled={!past.current.length} data-testid="sketch-undo" aria-label="Défaire la dernière action"><IUndo size={22} /><span>Défaire</span></button>
+          <button class="tool" onClick={redo} disabled={!future.current.length} data-testid="sketch-redo" aria-label="Refaire"><IRedo size={22} /><span>Refaire</span></button>
           <button class="tool" onClick={deleteSelected} disabled={!selectedId} data-testid="sketch-delete" aria-label="Supprimer la forme"><ITrash size={22} /><span>Supprimer</span></button>
           <button class={`tool${gridOn ? " on" : ""}`} onClick={() => setGridOn(!gridOn)} aria-pressed={gridOn} data-testid="toggle-grid"><IGrid size={22} /><span>Grille</span></button>
           <button class={`tool${snapOn ? " on" : ""}`} onClick={() => setSnapOn(!snapOn)} aria-pressed={snapOn} data-testid="toggle-snap"><IMagnet size={22} /><span>Accroche</span></button>

@@ -67,6 +67,8 @@ export class Viewer {
   /** True while the camera has not been moved by the user: the view then follows the part's size. */
   private autoFrame = true;
   private framing = false;
+  /** Pixels at the bottom / right covered by an overlay panel (phones): the scene is centred in what remains. */
+  private inset = { bottom: 0, right: 0 };
   private pointerDown: { x: number; y: number; t: number; multi: boolean } | null = null;
   private touches = new Set<number>();
   private ro: ResizeObserver;
@@ -97,7 +99,7 @@ export class Viewer {
     const grid = new THREE.GridHelper(256, 16, 0x41557a, 0x233049);
     grid.rotation.x = Math.PI / 2;
     this.scene.add(grid);
-    const axes = new THREE.AxesHelper(30);
+    const axes = new THREE.AxesHelper(12);
     this.scene.add(axes);
     this.scene.add(this.sketchGroup, this.measureGroup);
 
@@ -121,6 +123,7 @@ export class Viewer {
     el.addEventListener("pointercancel", this.onPointerCancel);
     el.addEventListener("pointermove", this.onPointerMove);
     el.addEventListener("pointerleave", () => this.setHover(null, null));
+    el.addEventListener("contextmenu", (e) => e.preventDefault()); // right-click pans, long-press must not open the browser menu
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
@@ -147,7 +150,7 @@ export class Viewer {
     this.renderer.domElement.style.width = "100%";
     this.renderer.domElement.style.height = "100%";
     this.persp.aspect = w / h;
-    this.persp.updateProjectionMatrix();
+    this.applyViewOffset();
     this.updateOrthoFrustum();
     for (const m of this.lineMaterials) m.resolution.set(w, h);
     this.autoFrameIfNeeded();
@@ -186,6 +189,26 @@ export class Viewer {
   get isInteracting() { return this.interacting; }
 
   // ----------------------------------------------------------------- camera --
+
+  setInset(bottom: number, right: number) {
+    if (bottom === this.inset.bottom && right === this.inset.right) return;
+    this.inset = { bottom, right };
+    this.applyViewOffset();
+    this.updateOrthoFrustum();
+    this.autoFrameIfNeeded();
+    this.requestRender();
+  }
+
+  private applyViewOffset() {
+    const w = Math.max(1, this.host.clientWidth);
+    const h = Math.max(1, this.host.clientHeight);
+    const { bottom, right } = this.inset;
+    for (const cam of [this.persp, this.ortho]) {
+      if (bottom > 0 || right > 0) cam.setViewOffset(w, h, right / 2, bottom / 2, w, h);
+      else cam.clearViewOffset();
+      cam.updateProjectionMatrix();
+    }
+  }
 
   private updateOrthoFrustum() {
     const w = Math.max(1, this.host.clientWidth);
@@ -263,9 +286,12 @@ export class Viewer {
       const p = new THREE.Vector3(x, y, z).project(this.camera);
       xmin = Math.min(xmin, p.x); xmax = Math.max(xmax, p.x); ymin = Math.min(ymin, p.y); ymax = Math.max(ymax, p.y);
     }
-    lo = Math.min(xmin, ymin); hi = Math.max(xmax, ymax);
-    const span = Math.max(xmax - xmin, ymax - ymin);
-    return lo > -0.97 && hi < 0.97 && span > 0.35;
+    void lo; void hi;
+    const h = Math.max(1, this.host.clientHeight), w = Math.max(1, this.host.clientWidth);
+    const yLo = -0.97 + (2 * this.inset.bottom) / h; // visible region excludes the covered strip
+    const xHi = 0.97 - (2 * this.inset.right) / w;
+    const span = Math.max((xmax - xmin) * (w / h), ymax - ymin);
+    return xmin > -0.97 && xmax < xHi && ymin > yLo && ymax < 0.97 && span > 0.35;
   }
 
   /** Re-frames the part when the user has not navigated and it no longer fits the view (or became tiny). */
@@ -276,7 +302,13 @@ export class Viewer {
   }
 
   private placeCameraInner(dir: THREE.Vector3) {
-    const dist = this.radius / Math.sin(THREE.MathUtils.degToRad(this.persp.fov / 2)) * 1.15;
+    // fit the bounding sphere in the visible region: the narrower of the vertical and horizontal fields of view
+    const w = Math.max(1, this.host.clientWidth);
+    const h = Math.max(1, this.host.clientHeight);
+    const t = Math.tan(THREE.MathUtils.degToRad(this.persp.fov / 2));
+    const vHalf = Math.atan(t * Math.max(0.3, 1 - this.inset.bottom / h));
+    const hHalf = Math.atan(t * (w / h) * Math.max(0.3, 1 - this.inset.right / w));
+    const dist = (this.radius / Math.sin(Math.min(vHalf, hHalf))) * 1.15;
     this.controls.target.copy(this.target);
     this.camera.position.copy(this.target).addScaledVector(dir, dist);
     this.camera.lookAt(this.target);

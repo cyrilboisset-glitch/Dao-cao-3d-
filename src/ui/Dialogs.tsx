@@ -1,7 +1,7 @@
 // Sheets and dialogs: shapes, planes, views, menu, projects, export, filament/settings, help.
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
-  duplicateProject, engine, exportProjectText, importProjectText, newProject, openProject, openSketch, removeProject, requestView,
+  duplicateProject, engine, installApp, exportProjectText, importProjectText, newProject, openProject, openSketch, removeProject, requestView,
   set, setFilament, startPrimitive, state, toast, useApp, type ViewName, refreshProjects,
 } from "../app";
 import { PLANES } from "../model/doc";
@@ -81,6 +81,7 @@ function ViewsSheet() {
 }
 
 function MenuSheet() {
+  const app = useApp();
   const go = (d: "projects" | "export" | "settings" | "help") => set({ dialog: d });
   return (
     <Sheet title="Menu" onClose={close} testId="menu-sheet">
@@ -88,6 +89,9 @@ function MenuSheet() {
         <button class="list-item row-i" onClick={() => go("projects")} data-testid="menu-projects"><IFolder /><span><b>Projets</b><small>Ouvrir, créer, dupliquer, supprimer</small></span></button>
         <button class="list-item row-i" onClick={() => go("export")} data-testid="menu-export"><IDownload /><span><b>Exporter</b><small>Fichier STL pour l'impression, image, projet</small></span></button>
         <button class="list-item row-i" onClick={() => go("settings")} data-testid="menu-settings"><ISettings /><span><b>Filament et imprimante</b><small>{filamentName(state.doc.settings.filamentId)} · {PRINTERS[0].name}</small></span></button>
+        {app.canInstall && (
+          <button class="list-item row-i" onClick={() => { close(); void installApp(); }} data-testid="menu-install"><IDownload /><span><b>Installer l'application</b><small>Icône sur l'écran d'accueil, fonctionne hors ligne</small></span></button>
+        )}
         <button class="list-item row-i" onClick={() => go("help")} data-testid="menu-help"><IHelp /><span><b>Aide</b><small>Gestes et raccourcis</small></span></button>
       </div>
     </Sheet>
@@ -332,6 +336,7 @@ function HelpDialog() {
         <h3>Bon à savoir</h3>
         <ul class="steps">
           <li>Tout est enregistré automatiquement sur l'appareil et fonctionne hors ligne.</li>
+          <li>Installation : dans Chrome, menu ⋮ → « Installer l'application » (ou « Ajouter à l'écran d'accueil »). Sur PC (Chrome/Edge), icône d'installation dans la barre d'adresse.</li>
           <li>Moteur géométrique : OpenCascade (licence LGPL-2.1) via Replicad.</li>
         </ul>
       </section>
