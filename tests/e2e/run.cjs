@@ -698,6 +698,43 @@ async function main() {
     await click(p, "edit-ok");
     await settle(p);
 
+    // ---- robustness: refused operations and broken dependencies
+    section("Robustesse : opérations refusées, dépendances cassées");
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    await click(p, "project-new");
+    await settle(p);
+    await click(p, "tool-shapes");
+    await click(p, "shape-box");
+    await settle(p);
+    await setParam(p, "p-w", 20);
+    await setParam(p, "p-d", 20);
+    await setParam(p, "p-h", 20);
+    await click(p, "edit-ok");
+    await settle(p);
+    await tapEdge(p, (e) => Math.abs(e.length - 20) < 1e-3 && Math.abs(e.mid[2] - 10) < 1e-3 && e.mid[0] > 9 && e.mid[1] > 9);
+    await click(p, "act-fillet");
+    await settle(p);
+    await setParam(p, "p-r", 15);
+    check("rayon trop grand : message d'erreur affiché", await p.locator(T("edit-error")).count() === 1);
+    check("rayon trop grand : Valider désactivé", await p.locator(T("edit-ok")).isDisabled());
+    const stillThere = await mesh(p);
+    check("rayon trop grand : la dernière pièce valide reste affichée", stillThere && stillThere.watertight);
+    await setParam(p, "p-r", 2);
+    check("rayon corrigé : erreur disparue", await p.locator(T("edit-error")).count() === 0);
+    await click(p, "edit-ok");
+    await settle(p);
+    await click(p, "tool-history");
+    await p.locator(T("feature-item")).first().locator(T("feature-delete")).click();
+    await settle(p);
+    check("suppression du cube : le congé orphelin est signalé", await p.locator(`${T("feature-item")}.bad`).count() >= 1 || (await mesh(p)) === null);
+    check("l'application reste utilisable (pas de pièce, pas d'erreur fatale)", await p.locator(T("engine-error")).count() === 0);
+    await p.keyboard.press("Control+z");
+    await settle(p);
+    const back = await mesh(p);
+    check("annuler la suppression : pièce de retour, étanche", back && back.watertight);
+    await click(p, "tool-history");
+
     // ---- filament persisted with the project
     await click(p, "menu-btn");
     await click(p, "menu-settings");
