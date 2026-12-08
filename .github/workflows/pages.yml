@@ -1,7 +1,7 @@
 name: Publier sur GitHub Pages
 on:
   push:
-    branches: [main]
+    branches: [main, ccr-583b2057-mtc4l2]
   workflow_dispatch:
 permissions:
   contents: read
