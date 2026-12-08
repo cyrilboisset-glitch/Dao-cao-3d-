@@ -1,0 +1,230 @@
+// Builds OpenCascade shapes from features (via Replicad). Runs in the worker and in Node tests.
+import {
+  Plane, draw, drawCircle, drawEllipse, makeCylinder, makeBaseBox, makeSphere, measureVolume,
+  type Drawing, type Edge, type Shape3D,
+} from "replicad";
+import type {
+  BoolMode, EdgeRef, ExtrudeFeature, FilletFeature, ChamferFeature, HoleFeature, PlaneDef,
+  PrimitiveFeature, RevolveFeature, SketchFeature, Vec3,
+} from "../model/types";
+import { analyzeProfile, orderProfile, type Loop } from "../sketch/profile";
+import { same } from "../sketch/geometry";
+
+/** User-facing error: the message is shown as is (French). */
+export class FeatureError extends Error {}
+
+const v3 = (v: { x: number; y: number; z: number }): Vec3 => [v.x, v.y, v.z];
+const norm3 = (v: Vec3): Vec3 => {
+  const l = Math.hypot(v[0], v[1], v[2]) || 1;
+  return [v[0] / l, v[1] / l, v[2] / l];
+};
+const cross3 = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+export function planeOf(p: PlaneDef): Plane {
+  return new Plane(p.origin, norm3(p.xDir), norm3(p.normal));
+}
+
+/** Rotates a shape built along +Z (base at the origin) so that +Z points to `dir`, then moves it to `at`. */
+function orient(shape: Shape3D, dir: Vec3, at: Vec3): Shape3D {
+  const d = norm3(dir);
+  let s = shape;
+  const c = d[2];
+  if (c < -0.999999) s = s.rotate(180, [0, 0, 0], [1, 0, 0]);
+  else if (c < 0.999999) {
+    const axis = cross3([0, 0, 1], d);
+    s = s.rotate((Math.acos(c) * 180) / Math.PI, [0, 0, 0], axis);
+  }
+  return s.translate(at[0], at[1], at[2]);
+}
+
+/** Cone/frustum along +Z, base radius r1 at z=0, top radius r2 at z=h. */
+function frustum(r1: number, r2: number, h: number): Shape3D {
+  const pen = draw([0, 0]);
+  if (r1 > 1e-9) pen.lineTo([r1, 0]); // r1 = 0: the apex is at the base
+  if (r2 > 1e-9) pen.lineTo([r2, h]);
+  pen.lineTo([0, h]);
+  const profile = pen.close();
+  const plane = new Plane([0, 0, 0], [1, 0, 0], [0, -1, 0]); // local x -> X, local y -> Z
+  return profile.sketchOnPlane(plane).revolve([0, 0, 1], { origin: [0, 0, 0] }) as Shape3D;
+}
+
+function need(v: number | undefined, what: string): number {
+  if (v === undefined || !Number.isFinite(v) || v <= 0) throw new FeatureError(`${what} doit être supérieur à zéro.`);
+  return v;
+}
+
+export function buildPrimitive(f: PrimitiveFeature): Shape3D {
+  const [x, y, z] = f.pos;
+  const dir: Vec3 = f.axis === "x" ? [1, 0, 0] : f.axis === "y" ? [0, 1, 0] : [0, 0, 1];
+  switch (f.shape) {
+    case "box":
+      return makeBaseBox(need(f.p.w, "La largeur"), need(f.p.d, "La profondeur"), need(f.p.h, "La hauteur")).translate(x, y, z);
+    case "cylinder":
+      return makeCylinder(need(f.p.r, "Le rayon"), need(f.p.h, "La hauteur"), [x, y, z], dir);
+    case "sphere":
+      return makeSphere(need(f.p.r, "Le rayon")).translate(x, y, z);
+    case "cone": {
+      const r1 = f.p.r ?? 0;
+      const r2 = f.p.r2 ?? 0;
+      if (r1 < 0 || r2 < 0 || r1 + r2 <= 1e-9) throw new FeatureError("Un des deux rayons du cône doit être supérieur à zéro.");
+      return orient(frustum(r1, r2, need(f.p.h, "La hauteur")), dir, [x, y, z]);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- sketch ----
+
+function loopToDrawing(l: Loop): Drawing {
+  if (l.kind === "circle") return drawCircle(l.r).translate(l.c[0], l.c[1]);
+  if (l.kind === "ellipse") {
+    const d = l.rx >= l.ry ? drawEllipse(l.rx, l.ry) : drawEllipse(l.ry, l.rx).rotate(90);
+    return d.translate(l.c[0], l.c[1]);
+  }
+  const first = l.segs[0];
+  const pen = draw(first.a);
+  for (const s of l.segs) {
+    if (s.t === "l") pen.lineTo(s.b);
+    else pen.threePointsArcTo(s.b, s.m);
+  }
+  const last = l.segs[l.segs.length - 1];
+  return same(last.b, first.a) ? pen.done() : pen.close();
+}
+
+/** Combines the sketch loops into one drawing: material, holes, islands. */
+export function sketchToDrawing(sk: SketchFeature): Drawing {
+  const { loops } = analyzeProfile(sk.entities);
+  if (!loops.length) throw new FeatureError("L'esquisse n'a aucun contour fermé : fermez la forme pour pouvoir l'extruder.");
+  const steps = orderProfile(loops);
+  let acc: Drawing | null = null;
+  for (const st of steps) {
+    const d = loopToDrawing(st.loop);
+    if (!acc) acc = d;
+    else acc = st.op === "fuse" ? acc.fuse(d) : acc.cut(d);
+  }
+  return acc as Drawing;
+}
+
+export function buildExtrude(f: ExtrudeFeature, sk: SketchFeature, bigLen: number): Shape3D {
+  const drawing = sketchToDrawing(sk);
+  const n = norm3(sk.plane.normal);
+  const plane = planeOf(sk.plane);
+  const sketch = drawing.sketchOnPlane(plane);
+  let dist = f.dist;
+  let symmetric = f.symmetric;
+  if (f.mode === "cut" && f.through) {
+    dist = bigLen;
+    symmetric = true;
+  }
+  if (!Number.isFinite(dist) || Math.abs(dist) < 1e-6) throw new FeatureError("La longueur d'extrusion doit être différente de zéro.");
+  const absDist = Math.abs(dist);
+  const solid = (sketch as unknown as { extrude(d: number): Shape3D }).extrude(absDist);
+  // Convention: add -> along the plane normal; cut -> into the material (opposite the normal).
+  let sign = f.mode === "cut" ? -1 : 1;
+  if (f.flip) sign = -sign;
+  if (dist < 0) sign = -sign;
+  if (symmetric) return solid.translate(-n[0] * absDist / 2, -n[1] * absDist / 2, -n[2] * absDist / 2);
+  if (sign < 0) return solid.translate(-n[0] * absDist, -n[1] * absDist, -n[2] * absDist);
+  return solid;
+}
+
+export function buildRevolve(f: RevolveFeature, sk: SketchFeature): Shape3D {
+  const drawing = sketchToDrawing(sk);
+  const plane = planeOf(sk.plane);
+  const sketch = drawing.sketchOnPlane(plane);
+  const axisDir = f.axis === "x" ? v3(plane.xDir) : v3(plane.yDir);
+  const angle = Math.max(1, Math.min(360, f.angle));
+  return (sketch as unknown as { revolve(a: Vec3, o: { origin: Vec3; angle: number }): Shape3D }).revolve(axisDir, {
+    origin: sk.plane.origin,
+    angle,
+  });
+}
+
+// ----------------------------------------------------------------- hole -----
+
+export function buildHole(f: HoleFeature, bigLen: number): Shape3D {
+  const dia = need(f.dia, "Le diamètre");
+  const into = norm3([-f.normal[0], -f.normal[1], -f.normal[2]]);
+  const out = [-into[0], -into[1], -into[2]];
+  const margin = 1; // the tool starts 1 mm outside the face to avoid coplanar faces
+  const start: Vec3 = [f.point[0] + out[0] * margin, f.point[1] + out[1] * margin, f.point[2] + out[2] * margin];
+  const depth = f.depth === null ? bigLen : need(f.depth, "La profondeur");
+  let tool: Shape3D = makeCylinder(dia / 2, depth + margin, start, into);
+  if (f.type === "cbore") {
+    const cd = Math.max(f.cbDia, dia + 0.1);
+    const ch = need(f.cbDepth, "La profondeur du lamage");
+    tool = tool.fuse(makeCylinder(cd / 2, ch + margin, start, into));
+  } else if (f.type === "csink") {
+    const cd = Math.max(f.cbDia, dia + 0.1);
+    const t = (cd - dia) / 2; // 90 degrees included angle: depth = radius difference
+    // Small end at depth t, wide end 1 mm above the surface: 45 degrees on each side (90 degrees included).
+    const wide = orient(frustum(dia / 2, cd / 2 + margin, t + margin), [out[0], out[1], out[2]], [
+      f.point[0] + into[0] * t, f.point[1] + into[1] * t, f.point[2] + into[2] * t,
+    ]);
+    tool = tool.fuse(wide);
+  }
+  return tool;
+}
+
+// ------------------------------------------------------- fillet / chamfer ---
+
+/** Finds the edges of `shape` that match the stored geometric signatures. */
+export function findEdges(shape: Shape3D, refs: EdgeRef[]): Edge[] {
+  const all = shape.edges;
+  const sig = all.map((e) => ({ e, mid: v3(e.pointAt(0.5)), len: e.length }));
+  const found: Edge[] = [];
+  for (const r of refs) {
+    const tol = 1e-3 + 1e-4 * Math.max(1, r.len);
+    let best: Edge | null = null;
+    let bestD = Infinity;
+    for (const s of sig) {
+      if (Math.abs(s.len - r.len) > tol * 5) continue;
+      const d = Math.hypot(s.mid[0] - r.mid[0], s.mid[1] - r.mid[1], s.mid[2] - r.mid[2]);
+      if (d < tol * 5 && d < bestD) {
+        bestD = d;
+        best = s.e;
+      }
+    }
+    if (!best) throw new FeatureError("Une arête choisie n'existe plus (la pièce a changé en amont). Refaites la sélection.");
+    if (!found.includes(best)) found.push(best);
+  }
+  return found;
+}
+
+export function buildFillet(shape: Shape3D, f: FilletFeature): Shape3D {
+  if (!f.edges.length) throw new FeatureError("Aucune arête sélectionnée.");
+  const r = need(f.r, "Le rayon");
+  const edges = findEdges(shape, f.edges);
+  try {
+    return shape.fillet(r, (e) => e.inList(edges));
+  } catch {
+    throw new FeatureError("Rayon trop grand pour ces arêtes : réduisez-le.");
+  }
+}
+
+export function buildChamfer(shape: Shape3D, f: ChamferFeature): Shape3D {
+  if (!f.edges.length) throw new FeatureError("Aucune arête sélectionnée.");
+  const d = need(f.d, "La distance");
+  const edges = findEdges(shape, f.edges);
+  try {
+    return shape.chamfer(d, (e) => e.inList(edges));
+  } catch {
+    throw new FeatureError("Chanfrein trop grand pour ces arêtes : réduisez-le.");
+  }
+}
+
+// ------------------------------------------------------------- booleans -----
+
+export function combine(prev: Shape3D | null, tool: Shape3D, mode: BoolMode): Shape3D {
+  if (!prev) {
+    if (mode === "union") return tool;
+    throw new FeatureError(mode === "cut" ? "Il n'y a encore rien à couper : créez d'abord un volume." : "Il n'y a encore aucun volume à intersecter.");
+  }
+  let out: Shape3D;
+  if (mode === "union") out = prev.fuse(tool);
+  else if (mode === "cut") out = prev.cut(tool);
+  else out = prev.intersect(tool) as Shape3D;
+  if (!(measureVolume(out) > 1e-9)) {
+    throw new FeatureError(mode === "intersect" ? "Les deux volumes ne se recouvrent pas : l'intersection est vide." : "Le résultat est vide.");
+  }
+  return out;
+}

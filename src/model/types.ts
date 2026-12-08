@@ -1,0 +1,203 @@
+// Core data model. The project is a LIST OF OPERATIONS (features), not a mesh:
+// the solid is recomputed by replaying them. Units: millimetres, degrees for angles. Z is up.
+
+export type Vec2 = [number, number];
+export type Vec3 = [number, number, number];
+
+/** A plane frozen as geometry (origin, x axis, normal): never a reference to a face index. */
+export interface PlaneDef {
+  origin: Vec3;
+  xDir: Vec3;
+  normal: Vec3;
+}
+
+// ---------------------------------------------------------------- sketch ----
+
+export type SketchEntity =
+  /** Polyline (closed or open). radii[i] = 2D fillet radius at vertex i (0 = sharp corner). */
+  | { id: string; type: "poly"; pts: Vec2[]; closed: boolean; radii: number[] }
+  /** Axis-aligned rectangle given by two opposite corners; r = fillet radius of the 4 corners. */
+  | { id: string; type: "rect"; p1: Vec2; p2: Vec2; r: number }
+  | { id: string; type: "circle"; c: Vec2; r: number }
+  /** Axis-aligned ellipse. */
+  | { id: string; type: "ellipse"; c: Vec2; rx: number; ry: number }
+  /** Circular arc through three points: start, a point on the arc, end. */
+  | { id: string; type: "arc"; p1: Vec2; pm: Vec2; p2: Vec2 }
+  /** Regular polygon: c = centre, r = circumradius, n sides, rot = angle (rad) of the first vertex. */
+  | { id: string; type: "polygon"; c: Vec2; r: number; n: number; rot: number };
+
+export type SketchEntityType = SketchEntity["type"];
+
+// -------------------------------------------------------------- features ----
+
+export type BoolMode = "union" | "cut" | "intersect";
+export type PrimitiveShape = "box" | "cylinder" | "sphere" | "cone";
+export type Axis = "x" | "y" | "z";
+
+/** Geometric signature of an edge (stable across edits, unlike an index). */
+export interface EdgeRef {
+  mid: Vec3;
+  len: number;
+}
+
+interface FeatureBase {
+  id: string;
+  /** Optional user label. */
+  name?: string;
+}
+
+export interface PrimitiveFeature extends FeatureBase {
+  kind: "primitive";
+  shape: PrimitiveShape;
+  /** box: w (X), d (Y), h (Z) · cylinder: r, h · sphere: r · cone: r (base), r2 (top), h. */
+  p: { w?: number; d?: number; h?: number; r?: number; r2?: number };
+  /** Box/cylinder/cone: centre of the base. Sphere: centre. */
+  pos: Vec3;
+  /** Axis of cylinders and cones. */
+  axis: Axis;
+  mode: BoolMode;
+}
+
+export interface SketchFeature extends FeatureBase {
+  kind: "sketch";
+  plane: PlaneDef;
+  entities: SketchEntity[];
+}
+
+export interface ExtrudeFeature extends FeatureBase {
+  kind: "extrude";
+  sketch: string;
+  dist: number;
+  /** Extrude half the distance on each side of the sketch plane. */
+  symmetric: boolean;
+  /** Reverse the direction (default: along the plane normal for add, opposite for cut). */
+  flip: boolean;
+  /** Cut only: go through everything. */
+  through: boolean;
+  mode: BoolMode;
+}
+
+export interface RevolveFeature extends FeatureBase {
+  kind: "revolve";
+  sketch: string;
+  angle: number;
+  /** Local sketch axis (through the sketch origin) around which the profile turns. */
+  axis: "x" | "y";
+  mode: BoolMode;
+}
+
+export type HoleType = "simple" | "cbore" | "csink";
+
+export interface HoleFeature extends FeatureBase {
+  kind: "hole";
+  /** Point on the face where the hole starts, and the outward normal of the face. */
+  point: Vec3;
+  normal: Vec3;
+  dia: number;
+  /** null = through all. */
+  depth: number | null;
+  type: HoleType;
+  /** Counterbore diameter / depth, or countersink diameter (90° included angle). */
+  cbDia: number;
+  cbDepth: number;
+}
+
+export interface FilletFeature extends FeatureBase {
+  kind: "fillet";
+  edges: EdgeRef[];
+  r: number;
+}
+
+export interface ChamferFeature extends FeatureBase {
+  kind: "chamfer";
+  edges: EdgeRef[];
+  d: number;
+}
+
+export type Feature =
+  | PrimitiveFeature
+  | SketchFeature
+  | ExtrudeFeature
+  | RevolveFeature
+  | HoleFeature
+  | FilletFeature
+  | ChamferFeature;
+
+export type FeatureKind = Feature["kind"];
+
+// -------------------------------------------------------------- document ----
+
+export interface DocSettings {
+  printerId: string;
+  filamentId: string;
+}
+
+export interface DocumentModel {
+  /** Format version, for future migrations. */
+  version: 1;
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  settings: DocSettings;
+  features: Feature[];
+}
+
+// ------------------------------------------------------- engine results -----
+
+export interface FeatureStatus {
+  ok: boolean;
+  message?: string;
+}
+
+export interface FaceInfo {
+  /** "PLANE", "CYLINDRE", ... as reported by OpenCascade. */
+  type: string;
+  /** Outward unit normal for planar faces. */
+  normal?: Vec3;
+  /** Triangle range in the index buffer. */
+  triStart: number;
+  triCount: number;
+  /** Indices of the boundary edges. */
+  edges: number[];
+}
+
+export interface EdgeInfo {
+  type: string;
+  length: number;
+  mid: Vec3;
+  /** Start / end points and unit tangents at both ends (for tangent-chain selection). */
+  a: Vec3;
+  b: Vec3;
+  ta: Vec3;
+  tb: Vec3;
+  /** Range in the edge line buffer (segments, 2 vertices each). */
+  segStart: number;
+  segCount: number;
+}
+
+export interface MeshResult {
+  vertices: Float32Array;
+  normals: Float32Array;
+  indices: Uint32Array;
+  /** Flat xyz pairs: every 2 vertices = one segment. */
+  edgeLines: Float32Array;
+  faces: FaceInfo[];
+  edges: EdgeInfo[];
+  bbox: { min: Vec3; max: Vec3 } | null;
+  volume: number;
+  area: number;
+  watertight: boolean;
+  openEdges: number;
+  nonManifoldEdges: number;
+  triangles: number;
+}
+
+export interface ComputeResult {
+  statuses: Record<string, FeatureStatus>;
+  /** null when the document produces no solid yet. */
+  mesh: MeshResult | null;
+  ms: number;
+  /** Number of features that had to be recomputed (the rest came from the cache). */
+  recomputed: number;
+}
