@@ -13,7 +13,7 @@ dans un *web worker*. Affichage : Three.js. Interface : Preact + TypeScript.
 | Domaine | Fonctions |
 |---|---|
 | Formes 3D | cube, cylindre, sphère, cône ; ajouter / enlever / intersection ; position et axe réglables |
-| Esquisse 2D | ligne/polyligne, rectangle, cercle, arc (3 points), polygone régulier, ellipse, **congé 2D**, accroche grille + points + alignement, cotes modifiables au clavier numérique, poignées à glisser, défaire/refaire, plans Dessus / Face / Côté ou **directement sur une face** de la pièce |
+| Esquisse 2D | ligne/polyligne, rectangle, cercle, arc (3 points), polygone régulier, ellipse, **congé 2D**, accroche grille + **accroches objet** (extrémité, milieu, centre, quadrant, intersection, tangente et perpendiculaire depuis le point précédent, « sur la forme »), au choix via le bouton « Types », alignement, cotes modifiables au clavier numérique, poignées à glisser, défaire/refaire, plans Dessus / Face / Côté ou **directement sur une face** de la pièce |
 | Opérations | extrusion (sens, symétrique, traversante), révolution (angle, axe), trous (simple, lamé, fraisé, borgne/traversant), **congé et chanfrein 3D** en touchant une arête ou une face (curseur + saisie, aperçu en direct) |
 | Navigation | tactile 1 doigt = tourner, 2 doigts = zoomer/déplacer ; souris ; vues prédéfinies ; perspective / orthographique ; ajuster la vue |
 | Mesures | distance, angle, dimensions hors tout ; **contrôle d'étanchéité** du maillage |
@@ -50,8 +50,8 @@ Une PWA ne s'installe qu'en **HTTPS** (ou `localhost`). Le plus simple : GitHub 
 ## Tests
 
 ```bash
-npm test             # 74 tests unitaires (moteur, esquisse, topologie), en Node, sans navigateur
-npm run build && npm run test:e2e   # 100+ vérifications dans un vrai Chromium
+npm test             # 87 tests unitaires (moteur, esquisse, accroches, topologie), en Node, sans navigateur
+npm run build && npm run test:e2e   # 130+ vérifications dans un vrai Chromium
 SHOTS=captures npm run test:e2e     # idem, en gardant des captures d'écran
 ```
 
@@ -99,6 +99,7 @@ Principes qui garantissent la fiabilité :
   La vitesse de calcul sur la tablette reste à mesurer (prototype `prototype/` + rapport).
 - Aucune pièce n'a été imprimée : le STL est vérifié (étanche, orientation sortante, dimensions, volume), mais
   l'essai réel sur la Centauri Carbon 2 reste l'épreuve finale.
+- Accroches : l'intersection avec une ellipse est approchée (contour en segments fins) ; les autres sont exactes. Pas d'accroche automatique en 3D, sauf pour la mesure.
 - Les mesures se font sur le maillage affiché (≈ 0,05 mm), pas sur la géométrie exacte.
 - Le clavier numérique est celui du système (`inputmode="decimal"`), pas un clavier maison.
 - Pas de rotation libre des formes (axe X/Y/Z pour cylindre et cône ; autres orientations : esquisse + révolution).

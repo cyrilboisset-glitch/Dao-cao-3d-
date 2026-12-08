@@ -698,6 +698,85 @@ async function main() {
     await click(p, "edit-ok");
     await settle(p);
 
+    // ---- object snapping
+    section("Accroches : intersection, milieu, quadrant, tangente, perpendiculaire");
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    await click(p, "project-new");
+    await settle(p);
+    await click(p, "tool-sketch");
+    await click(p, "plane-top");
+    await click(p, "sketch-fit");
+    const W = (pt) => p.evaluate((q) => window.__sketch.toScreen(q), pt);
+    const clickW = async (pt) => { const sp = await W(pt); await p.mouse.click(sp.x, sp.y); };
+    // two crossing lines; the cross is at (0,5) up to grid rounding, so read the real intersection afterwards
+    await p.keyboard.press("l");
+    await clickW([-20, -5]); await clickW([20, 15]); await p.keyboard.press("Enter");
+    await clickW([-20, 15]); await clickW([30, -10]); await p.keyboard.press("Enter");
+    await p.keyboard.press("c");
+    await clickW([40, 5]); await clickW([50, 5]);
+    await p.keyboard.press("v");
+    const geo = await p.evaluate(() => {
+      const E = window.__sketch.entities();
+      const [l1, l2] = E.filter((e) => e.type === "poly");
+      const ci = E.find((e) => e.type === "circle");
+      const [a, b] = l1.pts, [c, d] = l2.pts;
+      const den = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]);
+      const t = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / den;
+      return { l1, ci, inter: [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])], mid: [(c[0] + d[0]) / 2, (c[1] + d[1]) / 2] };
+    });
+    check("deux lignes et un cercle dessinés", !!geo.l1 && !!geo.ci);
+    await click(p, "toggle-grid"); // grid off: only object snaps can produce a "point" snap
+    const hover = async (tool, pt, dx = 4, dy = 3) => {
+      await p.keyboard.press(tool);
+      const sp = await W(pt);
+      await p.mouse.move(sp.x + dx + 20, sp.y + dy + 20);
+      await p.waitForTimeout(300);
+      await p.mouse.move(sp.x + dx, sp.y + dy, { steps: 3 });
+      await p.waitForTimeout(450);
+      return p.evaluate(() => window.__sketch.draft());
+    };
+    let h = await hover("r", geo.inter);
+    check("accroche à l'intersection de deux lignes", h.snapLabel === "Intersection" && Math.hypot(h.cursor[0] - geo.inter[0], h.cursor[1] - geo.inter[1]) < 1e-6, JSON.stringify(h));
+    h = await hover("r", geo.mid, 0, 2);
+    check("accroche au milieu d'un segment", h.snapLabel === "Milieu", JSON.stringify(h));
+    h = await hover("r", [geo.ci.c[0] + geo.ci.r, geo.ci.c[1]], 3, 3);
+    check("accroche au quadrant d'un cercle", h.snapLabel === "Quadrant", JSON.stringify(h));
+    h = await hover("r", geo.ci.c, 3, 3);
+    check("accroche au centre d'un cercle", h.snapLabel === "Centre", JSON.stringify(h));
+    // tangent from a point outside the circle: start a line far to the left, hover the computed tangent point
+    await p.keyboard.press("l");
+    const far = [geo.ci.c[0] - 30, geo.ci.c[1] + 12];
+    await clickW(far);
+    const farPt = (await p.evaluate(() => window.__sketch.draft())).pts[0];
+    const vx = farPt[0] - geo.ci.c[0], vy = farPt[1] - geo.ci.c[1], dd = Math.hypot(vx, vy), phi = Math.atan2(vy, vx), al = Math.acos(geo.ci.r / dd);
+    const tp = [geo.ci.c[0] + geo.ci.r * Math.cos(phi - al), geo.ci.c[1] + geo.ci.r * Math.sin(phi - al)];
+    let sp = await W(tp);
+    await p.mouse.move(sp.x + 3, sp.y + 2, { steps: 3 });
+    await p.waitForTimeout(450);
+    h = await p.evaluate(() => window.__sketch.draft());
+    check("accroche à la tangente (ligne tangente au cercle)", h.snapLabel === "Tangente" || h.snapLabel === "Perpendiculaire", JSON.stringify(h));
+    // perpendicular foot on line 1 from the start point
+    const [a, b] = geo.l1.pts, dx = b[0] - a[0], dy = b[1] - a[1], tt = ((farPt[0] - a[0]) * dx + (farPt[1] - a[1]) * dy) / (dx * dx + dy * dy);
+    const foot = [a[0] + tt * dx, a[1] + tt * dy];
+    sp = await W(foot);
+    await p.mouse.move(sp.x + 2, sp.y + 2, { steps: 3 });
+    await p.waitForTimeout(450);
+    h = await p.evaluate(() => window.__sketch.draft());
+    check("accroche perpendiculaire à une ligne", h.snapLabel === "Perpendiculaire" && Math.hypot(h.cursor[0] - foot[0], h.cursor[1] - foot[1]) < 1e-6, JSON.stringify(h));
+    await p.keyboard.press("Escape");
+    // choose which snaps are active
+    await click(p, "snap-options");
+    check("fenêtre des types d'accroche", await p.locator(T("snap-sheet")).count() === 1);
+    await p.locator(`${T("snap-kind-inter")}`).click();
+    await p.keyboard.press("Escape");
+    h = await hover("r", geo.inter);
+    check("intersection désactivée : plus d'accroche à l'intersection", h.snapLabel !== "Intersection", JSON.stringify(h));
+    await shot(p, "19-snap");
+    await click(p, "sketch-cancel");
+    await click(p, "confirm-discard");
+    await settle(p);
+
     // ---- robustness: refused operations and broken dependencies
     section("Robustesse : opérations refusées, dépendances cassées");
     await click(p, "menu-btn");

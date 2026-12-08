@@ -4,15 +4,18 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { cancelSketch, finishSketch, sketchOfSession, state, useApp } from "../app";
 import type { SketchEntity, Vec2 } from "../model/types";
 import {
-  cornerCandidates, entityFields, entityHandles, entityKeyPoints, entityPaths, getCornerRadius, isDegenerate, makeArc,
+  cornerCandidates, entityFields, entityHandles, entityPaths, getCornerRadius, isDegenerate, makeArc,
   makeCircle, makeEllipse, makePoly, makePolygon, makeRect, maxCornerRadius, moveHandle, pickEntity, setCornerRadius,
   translateEntity, type Field,
 } from "../sketch/entities";
 import { analyzeProfile, loopPolygon } from "../sketch/profile";
-import { dist, round, sub } from "../sketch/geometry";
-import { Btn, ParamField, Sheet, parseNum } from "./components";
 import {
-  IArc, ICheck, ICircle, ICorner, IClose, IEllipse, IFit, IGrid, ILine, IMagnet, IPoly, IRect, IRedo, ISelect, ITrash, IUndo,
+  DEFAULT_SNAP_KINDS, SNAP_KINDS, SNAP_LABEL, nearestOnShapes, relativeSnapPoints, staticSnapPoints, type SnapKind, type SnapKinds, type SnapPoint,
+} from "../sketch/snap";
+import { dist, round, sub } from "../sketch/geometry";
+import { Btn, ParamField, Sheet, Toggle, parseNum } from "./components";
+import {
+  IArc, ICheck, ICircle, ICorner, IClose, IEllipse, IFit, IGrid, ILine, IMagnet, IPoly, IRect, IRedo, ISelect, ISettings, ITrash, IUndo,
 } from "./icons";
 
 type Tool = "select" | "line" | "rect" | "circle" | "arc" | "polygon" | "ellipse" | "corner";
@@ -48,6 +51,10 @@ export function SketchEditor() {
   const [corner, setCorner] = useState<{ id: string; key: number | "r" } | null>(null);
   const [gridOn, setGridOn] = useState(true);
   const [snapOn, setSnapOn] = useState(true);
+  const [kinds, setKinds] = useState<SnapKinds>(() => {
+    try { return { ...DEFAULT_SNAP_KINDS, ...JSON.parse(localStorage.getItem("dao3d-snap-kinds") || "{}") }; } catch { return { ...DEFAULT_SNAP_KINDS }; }
+  });
+  const [snapSheet, setSnapSheet] = useState(false);
   const [polyN, setPolyN] = useState(6);
   const [prompt, setPrompt] = useState<{ field: Field; entityId: string } | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -58,7 +65,7 @@ export function SketchEditor() {
   const wrapRef = useRef<HTMLDivElement>(null);
   const view = useRef<View>({ cx: 0, cy: 0, scale: 4 });
   const size = useRef({ w: 300, h: 300 });
-  const draft = useRef<{ pts: Vec2[]; cursor: Vec2 | null; snapKind: string }>({ pts: [], cursor: null, snapKind: "none" });
+  const draft = useRef<{ pts: Vec2[]; cursor: Vec2 | null; snapKind: string; snapLabel?: string }>({ pts: [], cursor: null, snapKind: "none" });
   const transient = useRef<SketchEntity[] | null>(null); // entities while dragging
   const labelRects = useRef<{ x: number; y: number; w: number; h: number; field: Field; entityId: string }[]>([]);
   const toolRef = useRef(tool); toolRef.current = tool;
@@ -66,6 +73,7 @@ export function SketchEditor() {
   const cornerRef = useRef(corner); cornerRef.current = corner;
   const gridRef = useRef(gridOn); gridRef.current = gridOn;
   const snapRef = useRef(snapOn); snapRef.current = snapOn;
+  const kindsRef = useRef(kinds); kindsRef.current = kinds;
   const polyNRef = useRef(polyN); polyNRef.current = polyN;
 
   const planeLabel = plane.normal[2] === 1 && plane.origin.every((v) => v === 0) ? "Dessus (XY)" : plane.normal[1] === -1 && plane.origin.every((v) => v === 0) ? "Face (XZ)" : plane.normal[0] === 1 && plane.origin.every((v) => v === 0) ? "Côté (YZ)" : "Face choisie";
@@ -129,6 +137,7 @@ export function SketchEditor() {
     draft.current.cursor = null;
     setCorner(null);
     if (t !== "select" && t !== "corner") setSelectedId(null);
+    toolRef.current = t; // effective immediately, before the next render
     setToolRaw(t);
   };
 
@@ -143,22 +152,39 @@ export function SketchEditor() {
   };
   const gridStep = () => GRID_STEPS.find((s) => s * view.current.scale >= 14) ?? 500;
 
-  /** Snaps a screen position: existing points first, then the grid, then horizontal/vertical alignment. */
-  const snap = (sx: number, sy: number, from?: Vec2, skip?: string): { p: Vec2; kind: string } => {
+  /**
+   * Snaps a screen position. Priority: object snaps (end, mid, centre, quadrant, intersection, then tangent and
+   * perpendicular seen from the previous point), "nearest on shape" if enabled, then the grid, then H/V alignment.
+   */
+  const snapCache = useRef<{ ents: SketchEntity[]; skip?: string; key: string; pts: SnapPoint[] } | null>(null);
+  const snap = (sx: number, sy: number, from?: Vec2, skip?: string): { p: Vec2; kind: string; label?: string } => {
     const raw = toWorld(sx, sy);
     if (!snapRef.current) return { p: raw, kind: "none" };
-    const tolPx = 12;
-    let best: Vec2 | null = null;
-    let bestD = tolPx;
-    const consider = (q: Vec2) => {
+    const kinds = kindsRef.current;
+    const key = JSON.stringify(kinds);
+    const ents = entitiesRef.current;
+    let c = snapCache.current;
+    if (!c || c.ents !== ents || c.skip !== skip || c.key !== key) {
+      c = { ents, skip, key, pts: staticSnapPoints(ents, skip, kinds) };
+      snapCache.current = c;
+    }
+    const BONUS: Record<SnapKind, number> = { inter: 4, end: 3, center: 2, mid: 1.5, quad: 1, tangent: 0, perp: 0, near: 0 };
+    let best: { p: Vec2; label: string } | null = null;
+    let bestScore = 12;
+    const consider = (q: Vec2, kind: SnapKind, label = SNAP_LABEL[kind]) => {
       const [qx, qy] = toScreen(q);
       const d = Math.hypot(qx - sx, qy - sy);
-      if (d < bestD) { bestD = d; best = q; }
+      if (d <= 12 && d - BONUS[kind] < bestScore) { bestScore = d - BONUS[kind]; best = { p: q, label }; }
     };
-    consider([0, 0]);
-    for (const e of entitiesRef.current) if (e.id !== skip) entityKeyPoints(e).forEach(consider);
-    for (const q of projection.inPlane) consider(q);
-    if (best) return { p: best, kind: "point" };
+    if (kinds.end) consider([0, 0], "end", "Origine");
+    for (const q of c.pts) consider(q.p, q.kind);
+    if (kinds.end) for (const q of projection.inPlane) consider(q, "end", "Pièce");
+    if (from) for (const q of relativeSnapPoints(ents, skip, from, kinds)) consider(q.p, q.kind);
+    if (best) return { p: (best as { p: Vec2 }).p, kind: "point", label: (best as { label: string }).label };
+    if (kinds.near) {
+      const n = nearestOnShapes(ents, skip, raw);
+      if (n && n.d * view.current.scale <= 10) return { p: n.p, kind: "point", label: SNAP_LABEL.near };
+    }
     let p = raw;
     let kind = "none";
     if (gridRef.current) {
@@ -333,6 +359,11 @@ export function SketchEditor() {
       // live size readout next to the cursor
       const info = liveReadout(t, d.pts, cur);
       if (info) pill(ctx, info, sx + 14, sy - 14);
+      if (d.snapKind === "point" && d.snapLabel) {
+        ctx.fillStyle = "#4ade80";
+        ctx.font = "12px system-ui, sans-serif";
+        ctx.fillText(d.snapLabel, sx + 14, sy + 24);
+      }
     }
 
     // dimension labels of the selected entity (tap one to type a value)
@@ -356,6 +387,7 @@ export function SketchEditor() {
     (window as unknown as { __sketch: unknown }).__sketch = {
       toScreen: (p: Vec2) => { const r = canvasRef.current!.getBoundingClientRect(); const [x, y] = toScreen(p); return { x: r.left + x, y: r.top + y }; },
       entities: () => entitiesRef.current,
+      draft: () => ({ ...draft.current }),
       handles: () => entitiesRef.current.flatMap((e) => entityHandles(e).map((h) => ({ id: h.id, pos: h.pos, entity: e.id }))),
     };
     return () => { delete (window as unknown as { __sketch?: unknown }).__sketch; };
@@ -447,7 +479,7 @@ export function SketchEditor() {
     const s = snap(sx, sy, from);
     press.current = { ...base, mode: "tool", startSnap: s.p };
     draft.current.cursor = s.p;
-    draft.current.snapKind = s.kind;
+    draft.current.snapKind = s.kind; draft.current.snapLabel = s.label;
     redraw();
   };
 
@@ -481,7 +513,7 @@ export function SketchEditor() {
         const from = t === "line" && draft.current.pts.length ? draft.current.pts[draft.current.pts.length - 1] : undefined;
         const s = snap(sx, sy, from);
         draft.current.cursor = s.p;
-        draft.current.snapKind = s.kind;
+        draft.current.snapKind = s.kind; draft.current.snapLabel = s.label;
         redraw();
       }
       return;
@@ -505,7 +537,7 @@ export function SketchEditor() {
       const from = t === "line" && draft.current.pts.length ? draft.current.pts[draft.current.pts.length - 1] : undefined;
       const s = snap(sx, sy, from);
       draft.current.cursor = s.p;
-      draft.current.snapKind = s.kind;
+      draft.current.snapKind = s.kind; draft.current.snapLabel = s.label;
       redraw();
     }
   };
@@ -698,6 +730,7 @@ export function SketchEditor() {
           <button class="tool" onClick={deleteSelected} disabled={!selectedId} data-testid="sketch-delete" aria-label="Supprimer la forme"><ITrash size={22} /><span>Supprimer</span></button>
           <button class={`tool${gridOn ? " on" : ""}`} onClick={() => setGridOn(!gridOn)} aria-pressed={gridOn} data-testid="toggle-grid"><IGrid size={22} /><span>Grille</span></button>
           <button class={`tool${snapOn ? " on" : ""}`} onClick={() => setSnapOn(!snapOn)} aria-pressed={snapOn} data-testid="toggle-snap"><IMagnet size={22} /><span>Accroche</span></button>
+          <button class="tool" onClick={() => setSnapSheet(true)} data-testid="snap-options"><ISettings size={22} /><span>Types</span></button>
           <button class="tool" onClick={fit} data-testid="sketch-fit"><IFit size={22} /><span>Ajuster</span></button>
         </nav>
 
@@ -751,6 +784,18 @@ export function SketchEditor() {
       {prompt && (
         <Sheet title={prompt.field.label} onClose={() => setPrompt(null)} testId="dim-prompt">
           <PromptForm field={prompt.field} onSubmit={(v) => { applyField(prompt.field, v, prompt.entityId); setPrompt(null); }} />
+        </Sheet>
+      )}
+      {snapSheet && (
+        <Sheet title="Types d'accroche" onClose={() => setSnapSheet(false)} testId="snap-sheet">
+          {SNAP_KINDS.map((k) => (
+            <Toggle key={k} label={SNAP_LABEL[k]} on={kinds[k]} testId={`snap-kind-${k}`} onChange={(v) => {
+              const next = { ...kindsRef.current, [k]: v };
+              setKinds(next);
+              try { localStorage.setItem("dao3d-snap-kinds", JSON.stringify(next)); } catch { /* private mode */ }
+            }} />
+          ))}
+          <p class="hint">Tangente et perpendiculaire apparaissent en traçant une ligne, à partir du point précédent. « Sur la forme » colle le point au contour le plus proche (désactivé par défaut : il concurrence la grille).</p>
         </Sheet>
       )}
       {confirmCancel && (
