@@ -1,0 +1,170 @@
+// Document helpers: creation, defaults, labels, validation of imported projects.
+import type {
+  DocumentModel, ExtrudeFeature, Feature, HoleFeature, PlaneDef, PrimitiveFeature, PrimitiveShape,
+  RevolveFeature, SketchFeature, Vec3,
+} from "./types";
+import { DEFAULT_FILAMENT_ID, DEFAULT_PRINTER_ID } from "./profiles";
+import { newId } from "../sketch/entities";
+
+export const PROJECT_FORMAT = "dao-cao-3d-project";
+
+export function createDoc(name = "Nouveau projet"): DocumentModel {
+  const now = Date.now();
+  return {
+    version: 1,
+    id: newId("p"),
+    name,
+    createdAt: now,
+    updatedAt: now,
+    settings: { printerId: DEFAULT_PRINTER_ID, filamentId: DEFAULT_FILAMENT_ID },
+    features: [],
+  };
+}
+
+export const withFeatures = (doc: DocumentModel, features: Feature[]): DocumentModel => ({ ...doc, features, updatedAt: Date.now() });
+
+export const getFeature = (doc: DocumentModel, id: string) => doc.features.find((f) => f.id === id);
+
+export function replaceFeature(doc: DocumentModel, f: Feature): DocumentModel {
+  return withFeatures(doc, doc.features.map((x) => (x.id === f.id ? f : x)));
+}
+
+// ----------------------------------------------------------------- planes ---
+
+export const PLANES: { id: string; label: string; plane: PlaneDef }[] = [
+  { id: "top", label: "Dessus (XY)", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] } },
+  { id: "front", label: "Face (XZ)", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, -1, 0] } },
+  { id: "right", label: "Côté (YZ)", plane: { origin: [0, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] } },
+];
+
+/** Plane through a point of a face, from its outward normal. The in-plane x axis is chosen stably. */
+export function planeFromFace(point: Vec3, normal: Vec3): PlaneDef {
+  const n = unit(normal);
+  // reference up: Z, unless the face is (nearly) horizontal, then Y... gives x = up × n normalised
+  const ref: Vec3 = Math.abs(n[2]) > 0.9 ? [0, 1, 0] : [0, 0, 1];
+  let x = cross(ref, n);
+  x = unit(x);
+  // snap the origin to the plane's own point: sketches are positioned relative to the tapped point
+  return { origin: point.map((v) => Math.round(v * 1e4) / 1e4) as Vec3, xDir: x.map((v) => Math.round(v * 1e9) / 1e9) as Vec3, normal: n.map((v) => Math.round(v * 1e9) / 1e9) as Vec3 };
+}
+
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (v: Vec3): Vec3 => {
+  const l = Math.hypot(v[0], v[1], v[2]) || 1;
+  return [v[0] / l, v[1] / l, v[2] / l];
+};
+
+// ------------------------------------------------------------ factories -----
+
+export function defaultPrimitive(shape: PrimitiveShape, hasSolid: boolean): PrimitiveFeature {
+  const base = { id: newId("f"), kind: "primitive" as const, shape, pos: [0, 0, 0] as Vec3, axis: "z" as const, mode: "union" as const };
+  void hasSolid;
+  switch (shape) {
+    case "box": return { ...base, p: { w: 30, d: 20, h: 10 } };
+    case "cylinder": return { ...base, p: { r: 10, h: 20 } };
+    case "sphere": return { ...base, p: { r: 12 } };
+    case "cone": return { ...base, p: { r: 12, r2: 0, h: 20 } };
+  }
+}
+
+export function defaultSketch(plane: PlaneDef, name?: string): SketchFeature {
+  return { id: newId("s"), kind: "sketch", plane, entities: [], name };
+}
+
+export function defaultExtrude(sketch: string, mode: ExtrudeFeature["mode"] = "union", dist = 10): ExtrudeFeature {
+  return { id: newId("f"), kind: "extrude", sketch, dist, symmetric: false, flip: false, through: false, mode };
+}
+
+export function defaultRevolve(sketch: string): RevolveFeature {
+  return { id: newId("f"), kind: "revolve", sketch, angle: 360, axis: "y", mode: "union" };
+}
+
+export function defaultHole(point: Vec3, normal: Vec3): HoleFeature {
+  return { id: newId("f"), kind: "hole", point, normal, dia: 5, depth: null, type: "simple", cbDia: 10, cbDepth: 3 };
+}
+
+// -------------------------------------------------------------- labels ------
+
+export const SHAPE_LABEL: Record<PrimitiveShape, string> = { box: "Cube", cylinder: "Cylindre", sphere: "Sphère", cone: "Cône" };
+export const MODE_LABEL = { union: "Ajouter", cut: "Enlever", intersect: "Intersection" } as const;
+
+export function featureLabel(f: Feature, doc?: DocumentModel): string {
+  if (f.name) return f.name;
+  switch (f.kind) {
+    case "primitive": return `${SHAPE_LABEL[f.shape]} (${MODE_LABEL[f.mode].toLowerCase()})`;
+    case "sketch": return "Esquisse";
+    case "extrude": return f.mode === "cut" ? "Extrusion (enlever)" : f.mode === "intersect" ? "Extrusion (intersection)" : "Extrusion";
+    case "revolve": return "Révolution";
+    case "hole": return f.type === "cbore" ? "Trou lamé" : f.type === "csink" ? "Trou fraisé" : "Trou";
+    case "fillet": return `Congé R${fmt(f.r)}`;
+    case "chamfer": return `Chanfrein ${fmt(f.d)}`;
+  }
+  void doc;
+}
+
+export const fmt = (v: number, d = 2): string => String(Math.round(v * 10 ** d) / 10 ** d).replace(".", ",");
+
+/** Sketch ids already used by an extrusion or a revolution. */
+export function usedSketches(doc: DocumentModel): Set<string> {
+  const s = new Set<string>();
+  for (const f of doc.features) if (f.kind === "extrude" || f.kind === "revolve") s.add(f.sketch);
+  return s;
+}
+
+// ------------------------------------------------------------ import/export --
+
+export interface ProjectFile {
+  format: typeof PROJECT_FORMAT;
+  version: 1;
+  doc: DocumentModel;
+}
+
+export function serializeProject(doc: DocumentModel): string {
+  const file: ProjectFile = { format: PROJECT_FORMAT, version: 1, doc };
+  return JSON.stringify(file);
+}
+
+const isVec = (v: unknown, n: number): boolean => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x));
+const KINDS = new Set(["primitive", "sketch", "extrude", "revolve", "hole", "fillet", "chamfer"]);
+
+/** Parses and validates an imported project. Throws a French message on any problem. */
+export function parseProject(text: string): DocumentModel {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error("Ce fichier n'est pas un projet valide (JSON illisible).");
+  }
+  const file = raw as Partial<ProjectFile>;
+  if (!file || file.format !== PROJECT_FORMAT || !file.doc) throw new Error("Ce fichier n'est pas un projet de cette application.");
+  if (file.version !== 1) throw new Error("Ce projet vient d'une version plus récente de l'application.");
+  const d = file.doc as DocumentModel;
+  if (typeof d.name !== "string" || !Array.isArray(d.features)) throw new Error("Le projet est incomplet.");
+  const ids = new Set<string>();
+  for (const f of d.features as Feature[]) {
+    if (!f || typeof f.id !== "string" || !KINDS.has(f.kind)) throw new Error("Le projet contient une opération inconnue.");
+    if (ids.has(f.id)) throw new Error("Le projet contient des identifiants en double.");
+    ids.add(f.id);
+    if (f.kind === "sketch" && (!isVec(f.plane?.origin, 3) || !isVec(f.plane?.xDir, 3) || !isVec(f.plane?.normal, 3) || !Array.isArray(f.entities))) {
+      throw new Error("Une esquisse du projet est endommagée.");
+    }
+    if (f.kind === "primitive" && (!isVec(f.pos, 3) || typeof f.p !== "object")) throw new Error("Une forme du projet est endommagée.");
+    if (f.kind === "hole" && (!isVec(f.point, 3) || !isVec(f.normal, 3))) throw new Error("Un trou du projet est endommagé.");
+    if ((f.kind === "fillet" || f.kind === "chamfer") && (!Array.isArray(f.edges) || !f.edges.every((e) => isVec(e.mid, 3) && Number.isFinite(e.len)))) {
+      throw new Error("Une opération du projet est endommagée.");
+    }
+  }
+  const now = Date.now();
+  return {
+    version: 1,
+    id: newId("p"), // an imported project never overwrites an existing one
+    name: d.name.slice(0, 120) || "Projet importé",
+    createdAt: typeof d.createdAt === "number" ? d.createdAt : now,
+    updatedAt: now,
+    settings: {
+      printerId: typeof d.settings?.printerId === "string" ? d.settings.printerId : DEFAULT_PRINTER_ID,
+      filamentId: typeof d.settings?.filamentId === "string" ? d.settings.filamentId : DEFAULT_FILAMENT_ID,
+    },
+    features: d.features,
+  };
+}

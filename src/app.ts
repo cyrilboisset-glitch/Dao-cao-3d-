@@ -1,0 +1,475 @@
+// Application state and actions. The UI reads `state` (via useApp) and calls the actions.
+import { useEffect, useState } from "preact/hooks";
+import { EngineClient } from "./engine/client";
+import type { ComputeResult, DocumentModel, EdgeRef, Feature, PlaneDef, PrimitiveShape, SketchEntity, Vec3 } from "./model/types";
+import {
+  createDoc, defaultExtrude, defaultHole, defaultPrimitive, defaultRevolve, defaultSketch, featureLabel, getFeature,
+  parseProject, planeFromFace, replaceFeature, serializeProject, usedSketches, withFeatures,
+} from "./model/doc";
+import { DEFAULT_FILAMENT_ID } from "./model/profiles";
+import { analyzeProfile } from "./sketch/profile";
+import { newId } from "./sketch/entities";
+import * as storage from "./storage";
+import { DEFAULT_SETTINGS, type ProjectSummary, type UserSettings } from "./storage";
+
+export interface Selection { faces: number[]; edges: number[] }
+export interface EditSession { featureId: string; isNew: boolean; base: DocumentModel }
+export interface SketchSession { featureId: string; isNew: boolean; base: DocumentModel; plane: PlaneDef }
+export interface MeasureState { mode: "distance" | "angle" | "box"; points: Vec3[] }
+export type DialogName = null | "projects" | "export" | "settings" | "help" | "views" | "shapes" | "planes" | "menu";
+export interface Toast { id: number; text: string; kind: "info" | "error" | "ok" }
+export type SaveState = "saved" | "saving" | "unsaved" | "error";
+
+export interface AppState {
+  doc: DocumentModel;
+  past: DocumentModel[];
+  future: DocumentModel[];
+  result: ComputeResult | null;
+  computing: boolean;
+  engineReady: boolean;
+  engineError: string | null;
+  engineLoadMs: number;
+  selection: Selection;
+  /** Screen position of the last selection tap, to anchor the context menu. */
+  tapAt: { x: number; y: number } | null;
+  /** Point on the surface at the last selection tap (start point of a hole or a sketch). */
+  tapPoint: Vec3 | null;
+  edit: EditSession | null;
+  sketch: SketchSession | null;
+  measure: MeasureState | null;
+  ortho: boolean;
+  showHistory: boolean;
+  dialog: DialogName;
+  toasts: Toast[];
+  saveState: SaveState;
+  settings: UserSettings;
+  projects: ProjectSummary[];
+  /** Incremented to ask the viewer to fit the view to the part. */
+  fitTick: number;
+  /** Preset view requested: name + tick. */
+  viewReq: { name: ViewName; tick: number } | null;
+}
+
+export type ViewName = "iso" | "top" | "bottom" | "front" | "back" | "left" | "right";
+
+type Listener = () => void;
+const listeners = new Set<Listener>();
+
+export const state: AppState = {
+  doc: createDoc(),
+  past: [], future: [],
+  result: null, computing: false, engineReady: false, engineError: null, engineLoadMs: 0,
+  selection: { faces: [], edges: [] }, tapAt: null, tapPoint: null,
+  edit: null, sketch: null, measure: null,
+  ortho: false, showHistory: false, dialog: null, toasts: [], saveState: "saved",
+  settings: { ...DEFAULT_SETTINGS }, projects: [], fitTick: 0, viewReq: null,
+};
+
+export function set(patch: Partial<AppState>) {
+  Object.assign(state, patch);
+  for (const l of [...listeners]) l();
+}
+export const subscribe = (l: Listener) => (listeners.add(l), () => listeners.delete(l));
+
+export function useApp(): AppState {
+  const [, force] = useState(0);
+  useEffect(() => subscribe(() => force((n) => n + 1)), []);
+  return state;
+}
+
+// ------------------------------------------------------------------ engine --
+
+export const engine = new EngineClient();
+let seq = 0;
+let hadFirstFit = false;
+
+export const FINE = { tolerance: 0.05, angularTolerance: 0.2 };
+export const DRAFT = { tolerance: 0.25, angularTolerance: 0.4 };
+
+export async function recompute(quality: "draft" | "fine" = "fine") {
+  if (!state.engineReady) return;
+  const my = ++seq;
+  const features = state.doc.features;
+  set({ computing: true });
+  try {
+    const q = quality === "fine" ? FINE : DRAFT;
+    const r = await engine.compute(features, { ...q, detail: quality === "fine" });
+    if (r === null || my !== seq) return;
+    set({ result: r, computing: false, selection: { faces: [], edges: [] }, tapAt: null, tapPoint: null });
+    if (!hadFirstFit && r.mesh) {
+      hadFirstFit = true;
+      set({ fitTick: state.fitTick + 1 });
+    }
+  } catch (e) {
+    if (my !== seq) return;
+    set({ computing: false });
+    toast(`Le calcul a échoué : ${(e as Error).message}`, "error");
+  }
+}
+
+engine.onFatal = (msg) => set({ engineError: msg, computing: false });
+engine.ready
+  .then((ms) => {
+    set({ engineReady: true, engineLoadMs: ms });
+    return recompute("fine");
+  })
+  .catch((e) => set({ engineError: (e as Error).message }));
+
+// ------------------------------------------------------------------- toasts --
+
+let toastId = 0;
+export function toast(text: string, kind: Toast["kind"] = "info") {
+  const id = ++toastId;
+  set({ toasts: [...state.toasts.slice(-2), { id, text, kind }] });
+  setTimeout(() => set({ toasts: state.toasts.filter((t) => t.id !== id) }), kind === "error" ? 6000 : 3000);
+}
+
+// ------------------------------------------------------------------ history --
+
+const HISTORY_LIMIT = 100;
+const sessionActive = () => !!state.edit || !!state.sketch;
+
+/** Replaces the document and records the previous one for undo. */
+export function commit(doc: DocumentModel, opts: { keepFuture?: boolean } = {}) {
+  const past = [...state.past, state.doc].slice(-HISTORY_LIMIT);
+  set({ doc, past, future: opts.keepFuture ? state.future : [], saveState: "unsaved" });
+  recompute("fine");
+  scheduleSave();
+}
+
+export function undo() {
+  if (sessionActive() || !state.past.length) return;
+  const prev = state.past[state.past.length - 1];
+  set({ doc: prev, past: state.past.slice(0, -1), future: [state.doc, ...state.future], saveState: "unsaved", measure: state.measure ? { ...state.measure, points: [] } : null });
+  recompute("fine");
+  scheduleSave();
+}
+
+export function redo() {
+  if (sessionActive() || !state.future.length) return;
+  const next = state.future[0];
+  set({ doc: next, past: [...state.past, state.doc], future: state.future.slice(1), saveState: "unsaved" });
+  recompute("fine");
+  scheduleSave();
+}
+
+// ---------------------------------------------------------------- selection --
+
+export function clearSelection() {
+  if (state.selection.faces.length || state.selection.edges.length || state.tapAt) set({ selection: { faces: [], edges: [] }, tapAt: null });
+}
+export function setSelection(sel: Selection, tapAt: AppState["tapAt"], tapPoint: Vec3 | null = null) {
+  set({ selection: sel, tapAt, tapPoint });
+}
+
+export const edgeRefOf = (mesh: NonNullable<ComputeResult["mesh"]>, i: number): EdgeRef => ({ mid: mesh.edges[i].mid, len: mesh.edges[i].length });
+
+// ------------------------------------------------------------- edit sessions --
+
+function beginEdit(doc: DocumentModel, featureId: string, isNew: boolean, base: DocumentModel) {
+  set({ doc, edit: { featureId, isNew, base }, selection: { faces: [], edges: [] }, tapAt: null, measure: null, showHistory: false });
+  recompute("fine");
+}
+
+function addAndEdit(f: Feature) {
+  const base = state.doc;
+  beginEdit(withFeatures(base, [...base.features, f]), f.id, true, base);
+}
+
+export function startPrimitive(shape: PrimitiveShape) {
+  if (state.edit || state.sketch) return;
+  const f = defaultPrimitive(shape, !!state.result?.mesh);
+  // Smart default: a new shape on an existing part is added to it, sitting on its top.
+  const mesh = state.result?.mesh;
+  if (mesh?.bbox) {
+    f.pos = [Math.round((mesh.bbox.min[0] + mesh.bbox.max[0]) / 2), Math.round((mesh.bbox.min[1] + mesh.bbox.max[1]) / 2), Math.round(mesh.bbox.max[2])];
+    if (shape === "sphere") f.pos[2] += Math.round(f.p.r ?? 0);
+  }
+  addAndEdit(f);
+}
+
+export function startHole(faceIndex: number, point: Vec3 | null) {
+  const mesh = state.result?.mesh;
+  const face = mesh?.faces[faceIndex];
+  if (!mesh || !face?.normal || !point) return toast("Choisissez une face plane pour percer un trou.", "error");
+  const r = (v: number) => Math.round(v * 100) / 100;
+  addAndEdit(defaultHole([r(point[0]), r(point[1]), r(point[2])], face.normal));
+}
+
+function edgesOf(sel: Selection): number[] {
+  const mesh = state.result?.mesh;
+  if (!mesh) return [];
+  const set = new Set<number>(sel.edges);
+  for (const f of sel.faces) for (const e of mesh.faces[f]?.edges ?? []) set.add(e);
+  return [...set];
+}
+
+/** Edges of the current selection (selected edges, or the contour of the selected face). */
+export const selectedEdgeIndices = () => edgesOf(state.selection);
+
+export function startFillet() {
+  const mesh = state.result?.mesh;
+  const idx = edgesOf(state.selection);
+  if (!mesh || !idx.length) return toast("Touchez d'abord une arête ou une face.", "error");
+  const minLen = Math.min(...idx.map((i) => mesh.edges[i].length));
+  const r = Math.max(0.5, Math.min(3, Math.round((minLen / 6) * 2) / 2));
+  addAndEdit({ id: newId("f"), kind: "fillet", edges: idx.map((i) => edgeRefOf(mesh, i)), r });
+}
+
+export function startChamfer() {
+  const mesh = state.result?.mesh;
+  const idx = edgesOf(state.selection);
+  if (!mesh || !idx.length) return toast("Touchez d'abord une arête ou une face.", "error");
+  const minLen = Math.min(...idx.map((i) => mesh.edges[i].length));
+  const d = Math.max(0.5, Math.min(2, Math.round((minLen / 8) * 2) / 2));
+  addAndEdit({ id: newId("f"), kind: "chamfer", edges: idx.map((i) => edgeRefOf(mesh, i)), d });
+}
+
+export function startExtrude(sketchId: string, mode: "union" | "cut" = state.result?.mesh ? "union" : "union") {
+  if (state.edit || state.sketch) return;
+  addAndEdit(defaultExtrude(sketchId, mode));
+}
+export function startRevolve(sketchId: string) {
+  if (state.edit || state.sketch) return;
+  addAndEdit(defaultRevolve(sketchId));
+}
+
+export function editFeature(id: string) {
+  if (state.edit || state.sketch) return;
+  const f = getFeature(state.doc, id);
+  if (!f) return;
+  if (f.kind === "sketch") return openSketch(f.plane, f.id);
+  beginEdit(state.doc, id, false, state.doc);
+}
+
+/** Live parameter change inside an edit session. `live` = still dragging (cheap mesh). */
+export function updateFeature(f: Feature, live = false) {
+  if (!state.edit) return;
+  set({ doc: replaceFeature(state.doc, f) });
+  recompute(live ? "draft" : "fine");
+}
+
+export function currentEditStatus() {
+  const e = state.edit;
+  if (!e) return null;
+  return state.result?.statuses[e.featureId] ?? null;
+}
+
+export function commitEdit(): boolean {
+  const e = state.edit;
+  if (!e) return false;
+  const st = state.result?.statuses[e.featureId];
+  if (st && !st.ok) {
+    toast(st.message ?? "Cette opération n'est pas valide.", "error");
+    return false;
+  }
+  const changed = JSON.stringify(e.base.features) !== JSON.stringify(state.doc.features);
+  set({ edit: null, saveState: changed ? "unsaved" : state.saveState });
+  if (changed) {
+    set({ past: [...state.past, e.base].slice(-HISTORY_LIMIT), future: [] });
+    scheduleSave();
+  }
+  recompute("fine");
+  return true;
+}
+
+export function cancelEdit() {
+  const e = state.edit;
+  if (!e) return;
+  set({ doc: e.base, edit: null });
+  recompute("fine");
+}
+
+export function deleteFeature(id: string) {
+  const f = getFeature(state.doc, id);
+  if (!f) return;
+  let features = state.doc.features.filter((x) => x.id !== id);
+  // deleting a sketch also deletes the operations that depend on it
+  if (f.kind === "sketch") features = features.filter((x) => !((x.kind === "extrude" || x.kind === "revolve") && x.sketch === id));
+  commit(withFeatures(state.doc, features));
+  toast(`« ${featureLabel(f)} » supprimé. Vous pouvez annuler.`, "info");
+}
+
+export function renameProject(name: string) {
+  const n = name.trim().slice(0, 120);
+  if (!n || n === state.doc.name) return;
+  set({ doc: { ...state.doc, name: n, updatedAt: Date.now() }, saveState: "unsaved" });
+  scheduleSave();
+}
+
+export function setFilament(id: string) {
+  if (id === state.doc.settings.filamentId) return;
+  commit({ ...state.doc, settings: { ...state.doc.settings, filamentId: id }, updatedAt: Date.now() });
+  state.settings.lastFilamentId = id;
+  storage.saveSettings({ lastFilamentId: id }).then((s) => set({ settings: s }));
+}
+
+// ------------------------------------------------------------------ sketches --
+
+export function openSketch(plane: PlaneDef, existingId?: string) {
+  if (state.edit || state.sketch) return;
+  const base = state.doc;
+  let id = existingId;
+  if (!id) {
+    const f = defaultSketch(plane);
+    id = f.id;
+    // the new sketch is only added to the document when the user finishes it
+  }
+  set({ sketch: { featureId: id, isNew: !existingId, base, plane }, selection: { faces: [], edges: [] }, tapAt: null, measure: null, showHistory: false });
+}
+
+export function sketchOfSession(): { entities: SketchEntity[]; plane: PlaneDef } | null {
+  const s = state.sketch;
+  if (!s) return null;
+  const f = getFeature(state.doc, s.featureId);
+  return { plane: s.plane, entities: f && f.kind === "sketch" ? f.entities : [] };
+}
+
+export function cancelSketch() {
+  if (state.sketch) set({ sketch: null });
+}
+
+/** Ends the sketch editor. A new non-empty sketch is added; then, if it has a closed profile, extrusion starts. */
+export function finishSketch(entities: SketchEntity[]) {
+  const s = state.sketch;
+  if (!s) return;
+  set({ sketch: null });
+  const before = s.base;
+  if (s.isNew) {
+    if (!entities.length) return;
+    const f = { ...defaultSketch(s.plane), id: s.featureId, entities };
+    const doc = withFeatures(before, [...before.features, f]);
+    commit(doc);
+    const closed = analyzeProfile(entities).loops.length > 0;
+    if (closed) startExtrude(f.id);
+    else toast("Esquisse enregistrée, mais aucun contour fermé : fermez la forme pour l'extruder.", "info");
+  } else {
+    const old = getFeature(before, s.featureId);
+    if (old && old.kind === "sketch" && JSON.stringify(old.entities) !== JSON.stringify(entities)) {
+      commit(replaceFeature(before, { ...old, entities }));
+    }
+  }
+}
+
+export const sketchIsUsed = (id: string) => usedSketches(state.doc).has(id);
+
+// --------------------------------------------------------------------- views --
+
+export function requestView(name: ViewName) {
+  set({ viewReq: { name, tick: (state.viewReq?.tick ?? 0) + 1 } });
+}
+export const fitView = () => set({ fitTick: state.fitTick + 1 });
+
+// ------------------------------------------------------------------ projects --
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function scheduleSave() {
+  if (saveTimer) clearTimeout(saveTimer);
+  set({ saveState: "unsaved" });
+  saveTimer = setTimeout(() => void saveNow(), 700);
+}
+
+export async function saveNow() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = null;
+  // never persist a half-finished edit: save the document as it was before the session
+  const doc = state.edit ? state.edit.base : state.sketch ? state.sketch.base : state.doc;
+  set({ saveState: "saving" });
+  const ok = await storage.saveProject(doc);
+  if (state.saveState === "saving") set({ saveState: ok ? "saved" : "error" });
+  if (ok) await storage.saveSettings({ lastProjectId: doc.id }).then((s) => set({ settings: s }));
+}
+
+export async function refreshProjects() {
+  set({ projects: await storage.listProjects() });
+}
+
+function resetForDoc(doc: DocumentModel) {
+  hadFirstFit = false;
+  set({
+    doc, past: [], future: [], edit: null, sketch: null, measure: null, selection: { faces: [], edges: [] }, tapAt: null,
+    result: null, saveState: "saved", showHistory: false, dialog: null,
+  });
+  recompute("fine");
+}
+
+export async function newProject(name?: string) {
+  await saveNow();
+  const doc = createDoc(name ?? `Projet ${new Date().toLocaleDateString("fr-FR")}`);
+  doc.settings.filamentId = state.settings.lastFilamentId ?? DEFAULT_FILAMENT_ID;
+  resetForDoc(doc);
+  await storage.saveProject(doc);
+  await storage.saveSettings({ lastProjectId: doc.id }).then((s) => set({ settings: s }));
+  await refreshProjects();
+}
+
+export async function openProject(id: string) {
+  if (id === state.doc.id) return set({ dialog: null });
+  await saveNow();
+  const doc = await storage.loadProject(id);
+  if (!doc) return toast("Projet introuvable.", "error");
+  resetForDoc(doc);
+  await storage.saveSettings({ lastProjectId: doc.id }).then((s) => set({ settings: s }));
+}
+
+export async function removeProject(id: string) {
+  await storage.deleteProject(id);
+  await refreshProjects();
+  if (id === state.doc.id) {
+    const rest = state.projects;
+    if (rest.length) await openProject(rest[0].id);
+    else await newProject();
+  }
+}
+
+export async function duplicateProject() {
+  await saveNow();
+  const copy = { ...state.doc, id: `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: `${state.doc.name} (copie)`, createdAt: Date.now(), updatedAt: Date.now() };
+  await storage.saveProject(copy);
+  await refreshProjects();
+  await openProject(copy.id);
+}
+
+export function exportProjectText(): { name: string; text: string } {
+  const doc = state.edit ? state.edit.base : state.doc;
+  return { name: `${doc.name.replace(/[^\p{L}\p{N}_-]+/gu, "_") || "projet"}.dao3d.json`, text: serializeProject(doc) };
+}
+
+export async function importProjectText(text: string) {
+  try {
+    const doc = parseProject(text);
+    await saveNow();
+    resetForDoc(doc);
+    await storage.saveProject(doc);
+    await storage.saveSettings({ lastProjectId: doc.id }).then((s) => set({ settings: s }));
+    await refreshProjects();
+    toast(`Projet « ${doc.name} » importé.`, "ok");
+  } catch (e) {
+    toast((e as Error).message, "error");
+  }
+}
+
+// ------------------------------------------------------------------- startup --
+
+export async function boot() {
+  const settings = await storage.loadSettings();
+  set({ settings });
+  await refreshProjects();
+  let doc: DocumentModel | null = null;
+  if (settings.lastProjectId) doc = await storage.loadProject(settings.lastProjectId);
+  if (!doc) {
+    const list = state.projects;
+    if (list.length) doc = await storage.loadProject(list[0].id);
+  }
+  if (!doc) {
+    doc = createDoc("Mon premier projet");
+    if (settings.lastFilamentId) doc.settings.filamentId = settings.lastFilamentId;
+    await storage.saveProject(doc);
+    await refreshProjects();
+  }
+  resetForDoc(doc);
+  const flush = () => void saveNow();
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush());
+  addEventListener("pagehide", flush);
+}

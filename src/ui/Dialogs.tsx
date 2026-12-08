@@ -1,0 +1,342 @@
+// Sheets and dialogs: shapes, planes, views, menu, projects, export, filament/settings, help.
+import { useEffect, useRef, useState } from "preact/hooks";
+import {
+  duplicateProject, engine, exportProjectText, importProjectText, newProject, openProject, openSketch, removeProject, requestView,
+  set, setFilament, startPrimitive, state, toast, useApp, type ViewName, refreshProjects,
+} from "../app";
+import { PLANES } from "../model/doc";
+import { DEFAULT_FILAMENTS, PRINTERS, type FilamentProfile } from "../model/profiles";
+import { saveSettings } from "../storage";
+import { Btn, Sheet } from "./components";
+import {
+  ICamera, ICone, ICopy, ICube, ICylinder, IDownload, IFolder, IHelp, IPlus, ISettings, ISphere, IStar, ITrash, IUpload, IWarn, ICheck,
+} from "./icons";
+import { viewerInstance } from "./ViewerPane";
+
+const close = () => set({ dialog: null });
+const fmt = (v: number, d = 1) => String(Math.round(v * 10 ** d) / 10 ** d).replace(".", ",");
+
+export function Dialogs() {
+  const app = useApp();
+  switch (app.dialog) {
+    case "shapes": return <ShapesSheet />;
+    case "planes": return <PlanesSheet />;
+    case "views": return <ViewsSheet />;
+    case "menu": return <MenuSheet />;
+    case "projects": return <ProjectsDialog />;
+    case "export": return <ExportDialog />;
+    case "settings": return <SettingsDialog />;
+    case "help": return <HelpDialog />;
+    default: return null;
+  }
+}
+
+function ShapesSheet() {
+  const pick = (s: Parameters<typeof startPrimitive>[0]) => { close(); startPrimitive(s); };
+  return (
+    <Sheet title="Ajouter une forme" onClose={close} testId="shapes-sheet">
+      <div class="tiles">
+        <button class="tile" onClick={() => pick("box")} data-testid="shape-box"><ICube size={34} />Cube / pavé</button>
+        <button class="tile" onClick={() => pick("cylinder")} data-testid="shape-cylinder"><ICylinder size={34} />Cylindre</button>
+        <button class="tile" onClick={() => pick("sphere")} data-testid="shape-sphere"><ISphere size={34} />Sphère</button>
+        <button class="tile" onClick={() => pick("cone")} data-testid="shape-cone"><ICone size={34} />Cône</button>
+      </div>
+      <p class="hint">Les dimensions se règlent ensuite avec des curseurs ou en tapant la valeur.</p>
+    </Sheet>
+  );
+}
+
+function PlanesSheet() {
+  const go = (i: number) => { close(); openSketch(PLANES[i].plane); };
+  const sub = ["Plan horizontal : pour une pièce vue de dessus.", "Plan vertical, vu de face.", "Plan vertical, vu de côté."];
+  return (
+    <Sheet title="Dessiner sur quel plan ?" onClose={close} testId="planes-sheet">
+      <div class="list">
+        {PLANES.map((p, i) => (
+          <button key={p.id} class="list-item" onClick={() => go(i)} data-testid={`plane-${p.id}`}>
+            <b>{p.label}</b><span>{sub[i]}</span>
+          </button>
+        ))}
+      </div>
+      <p class="hint">Pour dessiner sur une face existante : touchez la face de la pièce, puis « Esquisse sur la face ».</p>
+    </Sheet>
+  );
+}
+
+const VIEWS: { id: ViewName; label: string }[] = [
+  { id: "iso", label: "Isométrique" }, { id: "top", label: "Dessus" }, { id: "bottom", label: "Dessous" },
+  { id: "front", label: "Face" }, { id: "back", label: "Arrière" }, { id: "left", label: "Gauche" }, { id: "right", label: "Droite" },
+];
+
+function ViewsSheet() {
+  return (
+    <Sheet title="Vues" onClose={close} testId="views-sheet">
+      <div class="tiles small">
+        {VIEWS.map((v) => (
+          <button key={v.id} class="tile" onClick={() => { close(); requestView(v.id); }} data-testid={`view-${v.id}`}>{v.label}</button>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
+function MenuSheet() {
+  const go = (d: "projects" | "export" | "settings" | "help") => set({ dialog: d });
+  return (
+    <Sheet title="Menu" onClose={close} testId="menu-sheet">
+      <div class="list">
+        <button class="list-item row-i" onClick={() => go("projects")} data-testid="menu-projects"><IFolder /><span><b>Projets</b><small>Ouvrir, créer, dupliquer, supprimer</small></span></button>
+        <button class="list-item row-i" onClick={() => go("export")} data-testid="menu-export"><IDownload /><span><b>Exporter</b><small>Fichier STL pour l'impression, image, projet</small></span></button>
+        <button class="list-item row-i" onClick={() => go("settings")} data-testid="menu-settings"><ISettings /><span><b>Filament et imprimante</b><small>{filamentName(state.doc.settings.filamentId)} · {PRINTERS[0].name}</small></span></button>
+        <button class="list-item row-i" onClick={() => go("help")} data-testid="menu-help"><IHelp /><span><b>Aide</b><small>Gestes et raccourcis</small></span></button>
+      </div>
+    </Sheet>
+  );
+}
+
+// ------------------------------------------------------------------- projects --
+
+function ProjectsDialog() {
+  const app = useApp();
+  const [confirmDel, setConfirmDel] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { void refreshProjects(); }, []);
+  const onFile = async (e: Event) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    await importProjectText(await file.text());
+  };
+  return (
+    <Sheet title="Projets" onClose={close} wide testId="projects-dialog">
+      <div class="row wrap">
+        <Btn primary onClick={() => void newProject()} testId="project-new"><IPlus size={18} />Nouveau</Btn>
+        <Btn onClick={() => void duplicateProject()} testId="project-dup"><ICopy size={18} />Dupliquer</Btn>
+        <Btn onClick={() => fileRef.current?.click()} testId="project-import"><IUpload size={18} />Importer</Btn>
+        <input ref={fileRef} type="file" accept=".json,.dao3d,application/json" hidden onChange={onFile} data-testid="project-import-file" />
+      </div>
+      <div class="list" data-testid="project-list">
+        {app.projects.map((p) => (
+          <div key={p.id} class={`list-item project${p.id === app.doc.id ? " current" : ""}`} data-testid="project-item">
+            <button class="grow" onClick={() => void openProject(p.id)}>
+              <b>{p.name}</b>
+              <span>{p.featureCount} opération{p.featureCount > 1 ? "s" : ""} · {new Date(p.updatedAt).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}{p.id === app.doc.id ? " · ouvert" : ""}</span>
+            </button>
+            {confirmDel === p.id ? (
+              <span class="row">
+                <Btn danger onClick={() => { setConfirmDel(null); void removeProject(p.id); }} testId="project-del-confirm">Supprimer</Btn>
+                <Btn onClick={() => setConfirmDel(null)}>Non</Btn>
+              </span>
+            ) : (
+              <button class="icon-btn" aria-label={`Supprimer ${p.name}`} onClick={() => setConfirmDel(p.id)} data-testid="project-del"><ITrash size={18} /></button>
+            )}
+          </div>
+        ))}
+        {!app.projects.length && <p class="hint">Aucun projet enregistré.</p>}
+      </div>
+      <p class="hint">Les projets sont enregistrés automatiquement sur cet appareil. Pour les sauvegarder ou les transférer, utilisez Exporter → Projet.</p>
+    </Sheet>
+  );
+}
+
+// ---------------------------------------------------------------------- export --
+
+const PRECISIONS = [
+  { tol: 0.1, label: "Standard", sub: "0,1 mm — rapide" },
+  { tol: 0.05, label: "Fin", sub: "0,05 mm — recommandé" },
+  { tol: 0.02, label: "Très fin", sub: "0,02 mm" },
+  { tol: 0.01, label: "Maximum", sub: "0,01 mm — gros fichier" },
+];
+
+export function download(name: string, data: BlobPart, type: string) {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+const safeName = (n: string) => n.replace(/[^\p{L}\p{N}_-]+/gu, "_").replace(/^_+|_+$/g, "") || "piece";
+
+function ExportDialog() {
+  const app = useApp();
+  const mesh = app.result?.mesh;
+  const [tol, setTol] = useState(app.settings.stlTolerance);
+  const [busy, setBusy] = useState(false);
+  const [info, setInfo] = useState<string | null>(null);
+  const printer = PRINTERS.find((p) => p.id === app.doc.settings.printerId) ?? PRINTERS[0];
+  const size = mesh?.bbox ? mesh.bbox.max.map((v, i) => v - mesh.bbox!.min[i]) : null;
+  const tooBig = size ? size.map((v, i) => v > printer.volume[i] + 1e-6) : [false, false, false];
+  const blocked = !mesh || busy || !!app.edit || !!app.sketch;
+
+  const pickTol = (t: number) => { setTol(t); void saveSettings({ stlTolerance: t }).then((s) => set({ settings: s })); };
+
+  const exportStl = async () => {
+    setBusy(true);
+    setInfo(null);
+    try {
+      const r = await engine.exportStl(tol);
+      const warn = !r.watertight;
+      download(`${safeName(app.doc.name)}.stl`, r.bytes, "model/stl");
+      setInfo(`STL enregistré : ${r.triangles.toLocaleString("fr-FR")} triangles, ${fmt(r.bytes.byteLength / 1048576, 2)} Mo${warn ? " — attention : maillage non étanche" : ""}.`);
+      toast("Fichier STL prêt (unité : millimètre).", "ok");
+    } catch (e) {
+      toast(`Export impossible : ${(e as Error).message}`, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportPng = async () => {
+    const blob = await viewerInstance?.capturePng();
+    if (!blob) return toast("Capture impossible sur cet appareil.", "error");
+    download(`${safeName(app.doc.name)}.png`, blob, "image/png");
+  };
+
+  const exportProject = () => { const p = exportProjectText(); download(p.name, p.text, "application/json"); };
+
+  return (
+    <Sheet title="Exporter" onClose={close} wide testId="export-dialog">
+      <section>
+        <h3>Fichier STL pour l'impression</h3>
+        {!mesh && <p class="hint">Rien à exporter pour le moment : créez d'abord une pièce.</p>}
+        {mesh && (
+          <div class="facts" data-testid="export-facts">
+            <div><span>Dimensions</span><b data-testid="export-size">{size!.map((v) => fmt(v, 2)).join(" × ")} mm</b></div>
+            <div><span>Volume</span><b>{fmt(mesh.volume / 1000, 2)} cm³</b></div>
+            <div><span>Étanchéité</span><b class={mesh.watertight ? "ok" : "bad"} data-testid="export-watertight">{mesh.watertight ? "Étanche (prêt à imprimer)" : `Non étanche (${mesh.openEdges} arêtes ouvertes)`}</b></div>
+          </div>
+        )}
+        {mesh && tooBig.some(Boolean) && (
+          <div class="alert warn" data-testid="export-toobig"><IWarn size={18} />La pièce dépasse le plateau de la {printer.name} ({printer.volume.join("×")} mm) sur {tooBig.map((b, i) => (b ? "XYZ"[i] : "")).join("")}. Réduisez-la ou découpez-la.</div>
+        )}
+        <div class="seg-label">Précision</div>
+        <div class="tiles small">
+          {PRECISIONS.map((p) => (
+            <button key={p.tol} class={`tile${tol === p.tol ? " on" : ""}`} onClick={() => pickTol(p.tol)} aria-pressed={tol === p.tol} data-testid={`prec-${p.tol}`}><b>{p.label}</b><small>{p.sub}</small></button>
+          ))}
+        </div>
+        <Btn primary onClick={exportStl} disabled={blocked} testId="export-stl"><IDownload size={18} />{busy ? "Export en cours…" : "Exporter en STL"}</Btn>
+        {info && <p class="hint" data-testid="export-info">{info}</p>}
+      </section>
+      <section>
+        <h3>Autres</h3>
+        <div class="row wrap">
+          <Btn onClick={exportPng} testId="export-png"><ICamera size={18} />Image PNG de la vue</Btn>
+          <Btn onClick={exportProject} testId="export-project"><IDownload size={18} />Projet (.json)</Btn>
+        </div>
+      </section>
+    </Sheet>
+  );
+}
+
+// -------------------------------------------------------------------- settings --
+
+const filamentName = (id: string) => [...DEFAULT_FILAMENTS, ...state.settings.customFilaments].find((f) => f.id === id)?.name ?? id;
+
+function SettingsDialog() {
+  const app = useApp();
+  const [q, setQ] = useState("");
+  const [customName, setCustomName] = useState("");
+  const printer = PRINTERS.find((p) => p.id === app.doc.settings.printerId) ?? PRINTERS[0];
+  const all: FilamentProfile[] = [...DEFAULT_FILAMENTS, ...app.settings.customFilaments];
+  const fav = new Set(app.settings.favorites);
+  const needle = q.trim().toLowerCase();
+  const shown = all
+    .filter((f) => !needle || f.name.toLowerCase().includes(needle))
+    .sort((a, b) => Number(fav.has(b.id)) - Number(fav.has(a.id)));
+  const current = app.doc.settings.filamentId;
+
+  const toggleFav = (id: string) => {
+    const favorites = fav.has(id) ? app.settings.favorites.filter((x) => x !== id) : [...app.settings.favorites, id];
+    void saveSettings({ favorites }).then((s) => set({ settings: s }));
+  };
+  const addCustom = () => {
+    const name = customName.trim().slice(0, 40);
+    if (!name) return;
+    if (all.some((f) => f.name.toLowerCase() === name.toLowerCase())) return toast("Ce filament existe déjà.", "error");
+    const f: FilamentProfile = { id: `custom-${Date.now().toString(36)}`, name, family: name, custom: true, clearances: {} };
+    void saveSettings({ customFilaments: [...app.settings.customFilaments, f] }).then((s) => { set({ settings: s }); setCustomName(""); setFilament(f.id); });
+  };
+
+  return (
+    <Sheet title="Filament et imprimante" onClose={close} wide testId="settings-dialog">
+      <section>
+        <h3>Imprimante</h3>
+        <div class="facts" data-testid="printer-facts">
+          <div><span>Modèle</span><b>{printer.name}</b></div>
+          <div><span>Volume</span><b>{printer.volume.join(" × ")} mm</b></div>
+          <div><span>Buse</span><b>trempée, jusqu'à {printer.nozzleMaxC} °C</b></div>
+          <div><span>Enceinte</span><b>{printer.enclosed ? "fermée" : "ouverte"}</b></div>
+        </div>
+        <p class="hint">Ces caractéristiques sont à vérifier auprès du constructeur ({printer.source}).</p>
+      </section>
+      <section>
+        <h3>Filament du projet</h3>
+        <input class="search" type="search" placeholder="Rechercher un filament…" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} data-testid="filament-search" aria-label="Rechercher un filament" />
+        <div class="list" data-testid="filament-list">
+          {shown.map((f) => (
+            <div key={f.id} class={`list-item project${f.id === current ? " current" : ""}`} data-testid={`filament-${f.id}`}>
+              <button class="grow" onClick={() => setFilament(f.id)} aria-pressed={f.id === current}>
+                <b>{f.name}</b>{f.id === current && <span>choisi pour ce projet</span>}
+              </button>
+              <button class={`icon-btn star${fav.has(f.id) ? " on" : ""}`} onClick={() => toggleFav(f.id)} aria-pressed={fav.has(f.id)} aria-label={`Favori : ${f.name}`} data-testid={`fav-${f.id}`}><IStar size={20} /></button>
+            </div>
+          ))}
+          {!shown.length && <p class="hint">Aucun filament ne correspond.</p>}
+        </div>
+        <div class="row">
+          <input class="search grow" placeholder="Autre filament (nom)" value={customName} onInput={(e) => setCustomName((e.target as HTMLInputElement).value)} data-testid="filament-custom-name" aria-label="Nom d'un filament personnalisé" />
+          <Btn onClick={addCustom} testId="filament-add"><IPlus size={18} />Ajouter</Btn>
+        </div>
+        <p class="hint" data-testid="clearance-note">
+          Les jeux de fonctionnement (filetages, charnières, glissières) dépendront du filament et seront réglables en phase 2. Aucune valeur n'est inventée ici : ce seront des points de départ à corriger avec une pièce d'essai imprimée.
+        </p>
+      </section>
+    </Sheet>
+  );
+}
+
+// ------------------------------------------------------------------------ help --
+
+function HelpDialog() {
+  return (
+    <Sheet title="Aide" onClose={close} wide testId="help-dialog">
+      <section>
+        <h3>Démarrer</h3>
+        <ol class="steps">
+          <li><b>Formes</b> : ajoutez un cube, un cylindre, une sphère ou un cône, puis réglez ses dimensions.</li>
+          <li><b>Esquisse</b> : dessinez un contour 2D, puis extrudez ou faites-le tourner (révolution).</li>
+          <li>Touchez une <b>arête</b> pour un congé ou un chanfrein, une <b>face plane</b> pour un trou ou une esquisse.</li>
+          <li><b>Exporter</b> en STL (millimètres) pour votre imprimante.</li>
+        </ol>
+      </section>
+      <section>
+        <h3>Gestes 3D</h3>
+        <ul class="steps">
+          <li>1 doigt / clic gauche : tourner · 2 doigts / clic droit : déplacer et zoomer · molette : zoom</li>
+          <li>Touchez une forme pour la sélectionner ; touchez dans le vide pour désélectionner.</li>
+        </ul>
+        <h3>Raccourcis (PC)</h3>
+        <ul class="steps">
+          <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> : annuler / rétablir · <kbd>Échap</kbd> : annuler la saisie en cours</li>
+          <li><kbd>F</kbd> : ajuster la vue · <kbd>O</kbd> : perspective / orthographique · <kbd>1</kbd>–<kbd>7</kbd> : vues</li>
+          <li>Esquisse : <kbd>V</kbd> sélection, <kbd>L</kbd> ligne, <kbd>R</kbd> rectangle, <kbd>C</kbd> cercle, <kbd>A</kbd> arc, <kbd>P</kbd> polygone, <kbd>E</kbd> ellipse, <kbd>F</kbd> congé</li>
+        </ul>
+      </section>
+      <section>
+        <h3>Bon à savoir</h3>
+        <ul class="steps">
+          <li>Tout est enregistré automatiquement sur l'appareil et fonctionne hors ligne.</li>
+          <li>Moteur géométrique : OpenCascade (licence LGPL-2.1) via Replicad.</li>
+        </ul>
+      </section>
+      <p class="hint"><ICheck size={14} /> Version 1.0 — phase 1.</p>
+    </Sheet>
+  );
+}
+

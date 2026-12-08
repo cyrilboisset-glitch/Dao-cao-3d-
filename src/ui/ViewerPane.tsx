@@ -1,0 +1,178 @@
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import {
+  clearSelection, fitView, requestView, set, setSelection, startChamfer, startFillet, startHole, openSketch, state, toast,
+  useApp, type MeasureState,
+} from "../app";
+import { Viewer, type PickResult, type SketchLines, type SnapResult } from "./viewer";
+import { tangentChain, angleAt, distance3 } from "../model/topology";
+import { planeFromFace, usedSketches } from "../model/doc";
+import { entityPaths } from "../sketch/entities";
+import type { Vec3 } from "../model/types";
+import { Btn } from "./components";
+import { ICheck, IClose, IChamfer, IFillet, IFit, IHole, ISketch } from "./icons";
+
+const fmt1 = (v: number) => (Math.round(v * 100) / 100).toString().replace(".", ",");
+
+/** The viewer's live instance, for exports (PNG capture). */
+export let viewerInstance: Viewer | null = null;
+
+export function ViewerPane() {
+  const app = useApp();
+  const host = useRef<HTMLDivElement>(null);
+  const viewer = useRef<Viewer | null>(null);
+  const [, bump] = useState(0);
+
+  // ---- create the viewer once -------------------------------------------------
+  useEffect(() => {
+    const v = new Viewer(host.current!, {
+      onTap: (pick, screen, additive) => handleTap(pick, screen, additive),
+      onMeasureTap: (snap) => handleMeasureTap(snap),
+    });
+    v.onViewChange = () => {};
+    viewer.current = v;
+    viewerInstance = v;
+    (window as unknown as { __viewer: Viewer }).__viewer = v; // handy for tests / debugging
+    bump((n) => n + 1);
+    return () => {
+      v.dispose();
+      viewerInstance = null;
+    };
+  }, []);
+
+  // ---- state -> viewer --------------------------------------------------------
+  useEffect(() => { viewer.current?.setMesh(app.result?.mesh ?? null); }, [app.result]);
+  useEffect(() => { viewer.current?.setSelection(app.selection); }, [app.selection, app.result]);
+  useEffect(() => { if (app.fitTick) viewer.current?.frameNow(); }, [app.fitTick]);
+  useEffect(() => { if (app.viewReq) viewer.current?.setView(app.viewReq.name); }, [app.viewReq]);
+  useEffect(() => { viewer.current?.setOrtho(app.ortho); }, [app.ortho]);
+  useEffect(() => { viewer.current?.setMeasureMode(!!app.measure); }, [app.measure]);
+
+  const sketches = useMemo<SketchLines[]>(() => {
+    const used = usedSketches(app.doc);
+    return app.doc.features
+      .filter((f) => f.kind === "sketch" && f.entities.length && !used.has(f.id))
+      .map((f) => {
+        const sk = f as Extract<typeof f, { kind: "sketch" }>;
+        return { plane: sk.plane, paths: sk.entities.flatMap((e) => entityPaths(e).map((p) => (p.closed ? [...p.pts, p.pts[0]] : p.pts))), active: false };
+      });
+  }, [app.doc]);
+  useEffect(() => { viewer.current?.setSketches(app.sketch ? [] : sketches); }, [sketches, app.sketch]);
+
+  // ---- measure overlay --------------------------------------------------------
+  useEffect(() => {
+    const v = viewer.current;
+    if (!v) return;
+    const m = app.measure;
+    const mesh = app.result?.mesh;
+    if (!m) return v.setMeasure([], [], null);
+    if (m.mode === "box" && mesh?.bbox) {
+      const { min, max } = mesh.bbox;
+      const dx = max[0] - min[0], dy = max[1] - min[1], dz = max[2] - min[2];
+      v.setMeasure([], [
+        { pos: [(min[0] + max[0]) / 2, min[1], min[2]], text: `${fmt1(dx)} mm` },
+        { pos: [max[0], (min[1] + max[1]) / 2, min[2]], text: `${fmt1(dy)} mm` },
+        { pos: [max[0], max[1], (min[2] + max[2]) / 2], text: `${fmt1(dz)} mm` },
+      ], mesh.bbox);
+      return;
+    }
+    const labels: { pos: Vec3; text: string }[] = [];
+    if (m.mode === "distance" && m.points.length === 2) {
+      const [a, b] = m.points;
+      labels.push({ pos: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], text: `${fmt1(distance3(a, b))} mm` });
+    }
+    if (m.mode === "angle" && m.points.length === 3) {
+      const ang = angleAt(m.points[0], m.points[1], m.points[2]);
+      if (ang !== null) labels.push({ pos: m.points[1], text: `${fmt1(ang)}°` });
+    }
+    v.setMeasure(m.points, labels, null);
+  }, [app.measure, app.result]);
+
+  // ---- context menu position ---------------------------------------------------
+  const menuStyle = useMemo(() => {
+    if (!app.tapAt || !host.current) return null;
+    const r = host.current.getBoundingClientRect();
+    const x = Math.min(Math.max(app.tapAt.x - r.left, 8), r.width - 8);
+    const y = Math.min(Math.max(app.tapAt.y - r.top, 8), r.height - 8);
+    const flipUp = y > r.height * 0.55;
+    const flipLeft = x > r.width * 0.55;
+    return { left: `${x}px`, top: `${y}px`, transform: `translate(${flipLeft ? "-100%" : "0"}, ${flipUp ? "-100%" : "0"}) translate(${flipLeft ? "-14px" : "14px"}, ${flipUp ? "-14px" : "14px"})` };
+  }, [app.tapAt]);
+
+  const sel = app.selection;
+  const mesh = app.result?.mesh;
+  const faceInfo = sel.faces.length && mesh ? mesh.faces[sel.faces[0]] : null;
+  const showMenu = !!menuStyle && !app.edit && !app.sketch && !app.measure && (sel.faces.length > 0 || sel.edges.length > 0);
+
+  return (
+    <div class="viewport" ref={host} data-testid="viewport">
+      <div class="view-tools">
+        <button class="icon-btn" onClick={fitView} aria-label="Ajuster la vue à la pièce" title="Ajuster la vue (F)" data-testid="fit"><IFit /></button>
+        <button class={`icon-btn txt${app.ortho ? " on" : ""}`} onClick={() => set({ ortho: !state.ortho })} aria-pressed={app.ortho} aria-label="Basculer perspective / orthographique" title="Perspective / orthographique (O)" data-testid="ortho">{app.ortho ? "Ortho" : "Persp"}</button>
+        <button class="icon-btn txt" onClick={() => set({ dialog: "views" })} aria-label="Vues prédéfinies" data-testid="views-btn">Vues</button>
+      </div>
+      {!app.engineReady && !app.engineError && (
+        <div class="loading" data-testid="loading"><div class="spinner" />Chargement du moteur 3D…<small>Première ouverture : environ 7 Mo, ensuite le moteur est disponible hors ligne.</small></div>
+      )}
+      {app.engineError && <div class="loading error" data-testid="engine-error"><IClose />{app.engineError}<Btn onClick={() => location.reload()}>Recharger</Btn></div>}
+      {app.engineReady && !mesh && !app.computing && app.doc.features.length === 0 && !app.sketch && (
+        <div class="empty-hint" data-testid="empty-hint">Ajoutez une forme (<b>Formes</b>) ou dessinez une <b>Esquisse</b> pour commencer.</div>
+      )}
+      {app.computing && <div class="busy" aria-live="polite" data-testid="busy">Calcul…</div>}
+      {showMenu && menuStyle && (
+        <div class="ctx-menu" style={menuStyle} role="menu" data-testid="context-menu">
+          <div class="ctx-title">
+            {sel.edges.length ? `${sel.edges.length} arête${sel.edges.length > 1 ? "s" : ""}` : faceInfo?.type === "PLANE" ? "Face plane" : "Face courbe"}
+          </div>
+          {(sel.edges.length > 0 || faceInfo) && (
+            <>
+              <button role="menuitem" onClick={startFillet} data-testid="act-fillet"><IFillet />Congé</button>
+              <button role="menuitem" onClick={startChamfer} data-testid="act-chamfer"><IChamfer />Chanfrein</button>
+            </>
+          )}
+          {faceInfo?.type === "PLANE" && !sel.edges.length && (
+            <>
+              <button role="menuitem" onClick={() => startHole(sel.faces[0], state.tapPoint)} data-testid="act-hole"><IHole />Trou</button>
+              <button role="menuitem" onClick={() => {
+                if (!faceInfo.normal || !state.tapPoint) return;
+                openSketch(planeFromFace(state.tapPoint, faceInfo.normal));
+              }} data-testid="act-sketch-face"><ISketch />Esquisse sur la face</button>
+            </>
+          )}
+          <button role="menuitem" class="ghost" onClick={clearSelection} data-testid="act-clear"><IClose />Désélectionner</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ handlers --
+
+function handleTap(pick: PickResult, screen: { x: number; y: number }, additive: boolean) {
+  if (state.edit || state.sketch || state.measure) return;
+  const mesh = state.result?.mesh;
+  if (!mesh || !mesh.faces.length) return; // draft mesh: no topology yet
+  if (pick.edge !== null) {
+    const chain = tangentChain(mesh.edges, pick.edge);
+    const cur = new Set(state.selection.edges);
+    const allIn = chain.every((i) => cur.has(i));
+    if (allIn) chain.forEach((i) => cur.delete(i));
+    else chain.forEach((i) => cur.add(i));
+    const edges = [...cur].sort((a, b) => a - b);
+    if (!edges.length) return clearSelection();
+    return setSelection({ faces: [], edges: additive ? edges : edges }, screen, pick.point);
+  }
+  if (pick.face !== null) {
+    if (state.selection.faces[0] === pick.face && !state.selection.edges.length) return clearSelection();
+    return setSelection({ faces: [pick.face], edges: [] }, screen, pick.point);
+  }
+  clearSelection();
+}
+
+function handleMeasureTap(snap: SnapResult | null) {
+  const m = state.measure;
+  if (!m || m.mode === "box") return;
+  if (!snap) return toast("Touchez la pièce pour placer un point.", "info");
+  const need = m.mode === "distance" ? 2 : 3;
+  const points = m.points.length >= need ? [snap.point] : [...m.points, snap.point];
+  set({ measure: { ...m, points } as MeasureState });
+}

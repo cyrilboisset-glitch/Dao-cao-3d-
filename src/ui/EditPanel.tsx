@@ -1,0 +1,215 @@
+// Feature editors: one panel per operation, with live preview, numeric entry and OK / Cancel.
+import { useMemo, useRef } from "preact/hooks";
+import {
+  cancelEdit, commitEdit, currentEditStatus, deleteFeature, state, updateFeature, useApp,
+} from "../app";
+import type {
+  BoolMode, ChamferFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, PrimitiveFeature, RevolveFeature, Vec3,
+} from "../model/types";
+import { MODE_LABEL, SHAPE_LABEL, featureLabel, planeFromFace } from "../model/doc";
+import { Btn, ParamField, Segmented, Toggle } from "./components";
+import { ICheck, IClose, ITrash, IWarn } from "./icons";
+
+export function EditPanel() {
+  const app = useApp();
+  const session = app.edit;
+  if (!session) return null;
+  const idx = app.doc.features.findIndex((f) => f.id === session.featureId);
+  const f = app.doc.features[idx];
+  if (!f) return null;
+  const status = currentEditStatus();
+  const hasSolidBefore = app.doc.features.slice(0, idx).some((x) => x.kind !== "sketch");
+  const mesh = app.result?.mesh;
+  const modeOptions = (allowIntersect = true) => (
+    [
+      { value: "union" as BoolMode, label: MODE_LABEL.union },
+      { value: "cut" as BoolMode, label: MODE_LABEL.cut, disabled: !hasSolidBefore, title: hasSolidBefore ? "" : "Il faut d'abord un volume" },
+      ...(allowIntersect ? [{ value: "intersect" as BoolMode, label: "Intersection", disabled: !hasSolidBefore }] : []),
+    ]
+  );
+  const upd = (next: Feature, live = false) => updateFeature(next, live);
+
+  return (
+    <aside class="panel edit-panel" data-testid="edit-panel" aria-label={`Réglages : ${featureLabel(f)}`}>
+      <div class="panel-head">
+        <h2>{session.isNew ? "" : "Modifier : "}{titleOf(f)}</h2>
+      </div>
+      <div class="panel-body">
+        {f.kind === "primitive" && <PrimitiveForm f={f} upd={upd} modeOptions={modeOptions} />}
+        {f.kind === "extrude" && <ExtrudeForm f={f} upd={upd} modeOptions={modeOptions} hasSolid={hasSolidBefore} />}
+        {f.kind === "revolve" && <RevolveForm f={f} upd={upd} modeOptions={modeOptions} />}
+        {f.kind === "hole" && <HoleForm f={f} upd={upd} />}
+        {f.kind === "fillet" && <FilletForm f={f} upd={upd} minLen={minEdgeLen(f.edges, mesh)} />}
+        {f.kind === "chamfer" && <ChamferForm f={f} upd={upd} minLen={minEdgeLen(f.edges, mesh)} />}
+      </div>
+      {status && !status.ok && (
+        <div class="alert error" role="alert" data-testid="edit-error"><IWarn size={18} />{status.message}</div>
+      )}
+      <div class="panel-foot">
+        <Btn primary onClick={() => commitEdit()} testId="edit-ok" disabled={!!status && !status.ok}><ICheck size={18} />Valider</Btn>
+        <Btn onClick={cancelEdit} testId="edit-cancel"><IClose size={18} />Annuler</Btn>
+        {!session.isNew && <Btn danger onClick={() => { const id = f.id; cancelEdit(); deleteFeature(id); }} testId="edit-delete" aria-label="Supprimer"><ITrash size={18} /></Btn>}
+      </div>
+    </aside>
+  );
+}
+
+function titleOf(f: Feature): string {
+  switch (f.kind) {
+    case "primitive": return SHAPE_LABEL[f.shape];
+    case "extrude": return "Extrusion";
+    case "revolve": return "Révolution";
+    case "hole": return "Trou";
+    case "fillet": return "Congé";
+    case "chamfer": return "Chanfrein";
+    default: return "Esquisse";
+  }
+}
+
+function minEdgeLen(refs: { len: number }[], _mesh: unknown): number {
+  return refs.length ? Math.min(...refs.map((r) => r.len)) : 10;
+}
+
+type Upd = (f: Feature, live?: boolean) => void;
+type ModeOpts = (allowIntersect?: boolean) => { value: BoolMode; label: string; disabled?: boolean; title?: string }[];
+
+// ------------------------------------------------------------------ primitives --
+
+function PrimitiveForm({ f, upd, modeOptions }: { f: PrimitiveFeature; upd: Upd; modeOptions: ModeOpts }) {
+  const setP = (patch: Partial<PrimitiveFeature["p"]>, live: boolean) => upd({ ...f, p: { ...f.p, ...patch } }, live);
+  const dim = (key: keyof PrimitiveFeature["p"], label: string, max: number, opts: { scale?: number; min?: number } = {}) => {
+    const k = opts.scale ?? 1;
+    return (
+      <ParamField
+        label={label} value={(f.p[key] ?? 0) * k} min={opts.min ?? 0.1} max={max} step={0.5} unit="mm" testId={`p-${key}`}
+        onLive={(v) => setP({ [key]: v / k }, true)}
+        onCommit={(v) => setP({ [key]: v / k }, false)}
+      />
+    );
+  };
+  return (
+    <>
+      <Segmented label="Opération" value={f.mode} options={modeOptions()} onChange={(mode) => upd({ ...f, mode })} testId="mode" />
+      {f.shape === "box" && <>{dim("w", "Largeur (X)", 100)}{dim("d", "Profondeur (Y)", 100)}{dim("h", "Hauteur (Z)", 100)}</>}
+      {f.shape === "cylinder" && <>{dim("r", "Diamètre", 80, { scale: 2 })}{dim("h", "Hauteur", 100)}</>}
+      {f.shape === "sphere" && dim("r", "Diamètre", 80, { scale: 2 })}
+      {f.shape === "cone" && <>{dim("r", "Diamètre de la base", 80, { scale: 2, min: 0 })}{dim("r2", "Diamètre du haut (0 = pointe)", 80, { scale: 2, min: 0 })}{dim("h", "Hauteur", 100)}</>}
+      {(f.shape === "cylinder" || f.shape === "cone") && (
+        <Segmented label="Direction de l'axe" value={f.axis} options={[{ value: "z", label: "Z (haut)" }, { value: "x", label: "X" }, { value: "y", label: "Y" }]} onChange={(axis) => upd({ ...f, axis })} testId="axis" />
+      )}
+      <details class="more" open={false}>
+        <summary>Position ({f.shape === "sphere" ? "centre" : "centre de la base"})</summary>
+        {(["X", "Y", "Z"] as const).map((n, i) => (
+          <ParamField key={n} label={n} value={f.pos[i]} min={-1000} max={150} step={1} unit="mm" testId={`pos-${n}`}
+            onLive={(v) => upd({ ...f, pos: setAt(f.pos, i, v) }, true)} onCommit={(v) => upd({ ...f, pos: setAt(f.pos, i, v) })} />
+        ))}
+      </details>
+    </>
+  );
+}
+
+const setAt = (v: Vec3, i: number, x: number): Vec3 => { const c = [...v] as Vec3; c[i] = x; return c; };
+
+// ------------------------------------------------------------ extrude / revolve --
+
+function ExtrudeForm({ f, upd, modeOptions, hasSolid }: { f: ExtrudeFeature; upd: Upd; modeOptions: ModeOpts; hasSolid: boolean }) {
+  return (
+    <>
+      <Segmented label="Opération" value={f.mode} options={modeOptions(false)} onChange={(mode) => upd({ ...f, mode })} testId="mode" />
+      {!(f.mode === "cut" && f.through) && (
+        <ParamField label="Longueur" value={f.dist} min={0.1} max={100} step={0.5} unit="mm" testId="p-dist"
+          onLive={(v) => upd({ ...f, dist: v }, true)} onCommit={(v) => upd({ ...f, dist: v })} />
+      )}
+      {f.mode === "cut" && <Toggle label="Traverser toute la pièce" on={f.through} onChange={(through) => upd({ ...f, through })} testId="through" />}
+      <Toggle label="Symétrique (de part et d'autre)" on={f.symmetric} onChange={(symmetric) => upd({ ...f, symmetric })} testId="symmetric" />
+      <Toggle label="Inverser le sens" on={f.flip} onChange={(flip) => upd({ ...f, flip })} testId="flip" />
+      {!hasSolid && f.mode === "union" && <div class="hint">Première forme du projet.</div>}
+    </>
+  );
+}
+
+function RevolveForm({ f, upd, modeOptions }: { f: RevolveFeature; upd: Upd; modeOptions: ModeOpts }) {
+  return (
+    <>
+      <Segmented label="Opération" value={f.mode} options={modeOptions(false)} onChange={(mode) => upd({ ...f, mode })} testId="mode" />
+      <ParamField label="Angle" value={f.angle} min={1} max={360} step={1} unit="°" testId="p-angle"
+        onLive={(v) => upd({ ...f, angle: Math.min(360, v) }, true)} onCommit={(v) => upd({ ...f, angle: Math.min(360, v) })} />
+      <Segmented label="Axe de rotation (de l'esquisse)" value={f.axis} options={[{ value: "y", label: "Axe vertical" }, { value: "x", label: "Axe horizontal" }]} onChange={(axis) => upd({ ...f, axis })} testId="rev-axis" />
+      <div class="hint">Le profil doit rester d'un seul côté de l'axe.</div>
+    </>
+  );
+}
+
+// ----------------------------------------------------------------------- hole --
+
+function HoleForm({ f, upd }: { f: HoleFeature; upd: Upd }) {
+  // offsets are relative to the point where the hole was first placed
+  const origin = useRef<Vec3>(f.point);
+  const frame = useMemo(() => planeFromFace(f.point, f.normal), [f.normal, f.point]);
+  const off = useRef({ du: 0, dv: 0 });
+  const place = (du: number, dv: number, live: boolean) => {
+    off.current = { du, dv };
+    const x = frame.xDir;
+    const n = frame.normal;
+    const y: Vec3 = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];
+    const o = origin.current;
+    const r = (a: number) => Math.round(a * 1e4) / 1e4;
+    upd({ ...f, point: [r(o[0] + x[0] * du + y[0] * dv), r(o[1] + x[1] * du + y[1] * dv), r(o[2] + x[2] * du + y[2] * dv)] }, live);
+  };
+  return (
+    <>
+      <Segmented label="Type" value={f.type} options={[{ value: "simple", label: "Simple" }, { value: "cbore", label: "Lamé" }, { value: "csink", label: "Fraisé" }]} onChange={(type) => upd({ ...f, type })} testId="hole-type" />
+      <ParamField label="Diamètre" value={f.dia} min={0.5} max={30} step={0.1} unit="mm" testId="p-dia"
+        onLive={(x) => upd({ ...f, dia: x }, true)} onCommit={(x) => upd({ ...f, dia: x })} />
+      <div class="chips" aria-label="Diamètres courants">
+        {[3, 3.4, 4, 5, 6, 8, 10].map((d) => <button key={d} type="button" class={`chip${f.dia === d ? " on" : ""}`} onClick={() => upd({ ...f, dia: d })}>Ø{String(d).replace(".", ",")}</button>)}
+      </div>
+      <Toggle label="Trou traversant" on={f.depth === null} onChange={(t) => upd({ ...f, depth: t ? null : 10 })} testId="through" />
+      {f.depth !== null && (
+        <ParamField label="Profondeur" value={f.depth} min={0.1} max={60} step={0.5} unit="mm" testId="p-depth"
+          onLive={(x) => upd({ ...f, depth: x }, true)} onCommit={(x) => upd({ ...f, depth: x })} />
+      )}
+      {f.type === "cbore" && (
+        <>
+          <ParamField label="Diamètre du lamage" value={f.cbDia} min={f.dia + 0.2} max={40} step={0.1} unit="mm" testId="p-cbdia"
+            onLive={(x) => upd({ ...f, cbDia: x }, true)} onCommit={(x) => upd({ ...f, cbDia: x })} />
+          <ParamField label="Profondeur du lamage" value={f.cbDepth} min={0.1} max={30} step={0.1} unit="mm" testId="p-cbdepth"
+            onLive={(x) => upd({ ...f, cbDepth: x }, true)} onCommit={(x) => upd({ ...f, cbDepth: x })} />
+        </>
+      )}
+      {f.type === "csink" && (
+        <ParamField label="Diamètre de la fraisure (90°)" value={f.cbDia} min={f.dia + 0.2} max={40} step={0.1} unit="mm" testId="p-csdia"
+          onLive={(x) => upd({ ...f, cbDia: x }, true)} onCommit={(x) => upd({ ...f, cbDia: x })} />
+      )}
+      <details class="more">
+        <summary>Décaler le trou sur la face</summary>
+        <ParamField label="Horizontalement" value={off.current.du} min={-500} max={50} step={0.5} unit="mm" testId="off-u"
+          onLive={(x) => place(x, off.current.dv, true)} onCommit={(x) => place(x, off.current.dv, false)} />
+        <ParamField label="Verticalement" value={off.current.dv} min={-500} max={50} step={0.5} unit="mm" testId="off-v"
+          onLive={(x) => place(off.current.du, x, true)} onCommit={(x) => place(off.current.du, x, false)} />
+      </details>
+    </>
+  );
+}
+
+// ------------------------------------------------------------ fillet / chamfer --
+
+function FilletForm({ f, upd, minLen }: { f: FilletFeature; upd: Upd; minLen: number }) {
+  return (
+    <>
+      <div class="hint">{f.edges.length} arête{f.edges.length > 1 ? "s" : ""} arrondie{f.edges.length > 1 ? "s" : ""}.</div>
+      <ParamField label="Rayon" value={f.r} min={0.1} max={Math.max(5, Math.min(30, minLen / 2))} step={0.1} unit="mm" testId="p-r"
+        onLive={(r) => upd({ ...f, r }, true)} onCommit={(r) => upd({ ...f, r })} />
+    </>
+  );
+}
+
+function ChamferForm({ f, upd, minLen }: { f: ChamferFeature; upd: Upd; minLen: number }) {
+  return (
+    <>
+      <div class="hint">{f.edges.length} arête{f.edges.length > 1 ? "s" : ""} chanfreinée{f.edges.length > 1 ? "s" : ""}.</div>
+      <ParamField label="Distance" value={f.d} min={0.1} max={Math.max(5, Math.min(30, minLen / 2))} step={0.1} unit="mm" testId="p-d"
+        onLive={(d) => upd({ ...f, d }, true)} onCommit={(d) => upd({ ...f, d })} />
+    </>
+  );
+}
