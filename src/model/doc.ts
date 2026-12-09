@@ -241,6 +241,10 @@ for (const k of ["w", "d", "h"] as const) {
     set: (f, v) => (f.kind === "primitive" ? { ...f, p: { ...f.p, [k]: v } } : f),
   };
 }
+PARAMS["pos.z"] = {
+  get: (f) => (f.kind === "primitive" ? f.pos[2] : undefined),
+  set: (f, v) => (f.kind === "primitive" ? { ...f, pos: [f.pos[0], f.pos[1], v] } : f),
+};
 // Cylinder, sphere and cone show a diameter but store a radius.
 for (const k of ["r", "r2"] as const) {
   PARAMS[`p.${k}`] = {

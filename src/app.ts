@@ -10,6 +10,8 @@ import { DEFAULT_FILAMENT_ID } from "./model/profiles";
 import { analyzeProfile } from "./sketch/profile";
 import { evaluate, usedNames } from "./model/expr";
 import { newId } from "./sketch/entities";
+import { parseStl, type StlMesh } from "./model/stl";
+import { LIBRARY, buildPart, partProblem } from "./model/library";
 import * as storage from "./storage";
 import { DEFAULT_SETTINGS, type ProjectSummary, type UserSettings } from "./storage";
 
@@ -17,7 +19,7 @@ export interface Selection { faces: number[]; edges: number[] }
 export interface EditSession { featureId: string; isNew: boolean; base: DocumentModel }
 export interface SketchSession { featureId: string; isNew: boolean; base: DocumentModel; plane: PlaneDef }
 export interface MeasureState { mode: "distance" | "angle" | "box"; points: Vec3[] }
-export type DialogName = null | "projects" | "export" | "settings" | "help" | "views" | "shapes" | "planes" | "menu" | "variables";
+export type DialogName = null | "projects" | "export" | "settings" | "help" | "views" | "shapes" | "planes" | "menu" | "variables" | "library";
 export interface Toast { id: number; text: string; kind: "info" | "error" | "ok" }
 export type SaveState = "saved" | "saving" | "unsaved" | "error";
 
@@ -53,6 +55,8 @@ export interface AppState {
   canInstall: boolean;
   /** A newer version has been downloaded and is ready to replace this one. */
   updateReady: boolean;
+  /** Imported STL shown ghosted next to the part (display only, kept for this session). */
+  reference: { name: string; mesh: StlMesh } | null;
 }
 
 export type ViewName = "iso" | "top" | "bottom" | "front" | "back" | "left" | "right";
@@ -67,7 +71,7 @@ export const state: AppState = {
   selection: { faces: [], edges: [] }, tapAt: null, tapPoint: null,
   edit: null, sketch: null, measure: null,
   ortho: false, showHistory: false, dialog: null, toasts: [], saveState: "saved",
-  settings: { ...DEFAULT_SETTINGS }, projects: [], fitTick: 0, viewReq: null, canInstall: false, updateReady: false,
+  settings: { ...DEFAULT_SETTINGS }, projects: [], fitTick: 0, viewReq: null, canInstall: false, updateReady: false, reference: null,
 };
 
 export function set(patch: Partial<AppState>) {
@@ -462,7 +466,7 @@ function resetForDoc(doc: DocumentModel) {
   hadFirstFit = false;
   set({
     doc, past: [], future: [], edit: null, sketch: null, measure: null, selection: { faces: [], edges: [] }, tapAt: null,
-    result: null, saveState: "saved", showHistory: false, dialog: null,
+    result: null, saveState: "saved", showHistory: false, dialog: null, reference: null,
   });
   recompute("fine");
 }
@@ -583,6 +587,42 @@ export function variableUses(doc: DocumentModel, name: string): string[] {
 }
 
 /** Replaces the variable list (one undo step). Returns a French error message, or null when accepted. */
+/** Reads an STL file and shows it as a ghosted reference (it is not part of the project and cannot be combined with the part). */
+export function importReference(buf: ArrayBuffer, name: string): string | null {
+  try {
+    const mesh = parseStl(buf);
+    set({ reference: { name, mesh }, dialog: null });
+    set({ fitTick: state.fitTick + 1 });
+    return null;
+  } catch (e) {
+    toast((e as Error).message, "error");
+    return (e as Error).message;
+  }
+}
+
+export function clearReference() { set({ reference: null }); }
+
+/** Adds a library part (features + variables) next to the existing part. Returns an error message, or null. */
+export function addLibraryPart(id: string, values: Record<string, number>): string | null {
+  if (state.edit || state.sketch) return "Terminez d'abord l'opération en cours.";
+  const problem = partProblem(id, values);
+  if (problem) return problem;
+  const part = LIBRARY.find((p) => p.id === id)!;
+  const names = new Set((state.doc.variables ?? []).map((v) => v.name));
+  let i = 1;
+  const base = ({ spacer: "entretoise", "open-box": "boite", "plate-hole": "plaque", tube: "tube" } as Record<string, string>)[id] ?? "piece";
+  while ([...names].some((n) => n.startsWith(`${base}${i}_`))) i++;
+  const mesh = state.result?.mesh;
+  // beside the current part, on the ground, so the new body does not merge into it
+  const at: Vec3 = mesh?.bbox ? [Math.round(mesh.bbox.max[0] + 10 + (values.W ?? values.D ?? 20) / 2), Math.round((mesh.bbox.min[1] + mesh.bbox.max[1]) / 2), Math.round(mesh.bbox.min[2])] : [0, 0, 0];
+  const built = buildPart(id, values, at, `${base}${i}`);
+  const doc = { ...state.doc, variables: [...(state.doc.variables ?? []), ...built.variables], features: [...state.doc.features, ...built.features], updatedAt: Date.now() };
+  commit(applyBindings(doc));
+  set({ dialog: null, fitTick: state.fitTick + 1 });
+  toast(`${part.label} ajoutée (variables « ${base}${i}_… »).`, "ok");
+  return null;
+}
+
 export function setVariables(vars: Variable[]): string | null {
   if (state.edit || state.sketch) return "Terminez d'abord l'opération en cours.";
   const problem = variableProblem(vars);

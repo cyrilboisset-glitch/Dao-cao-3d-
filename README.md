@@ -109,8 +109,14 @@ Principes qui garantissent la fiabilité :
 
 - Phase 2 — **fait : variables nommées** (menu → Variables ; bouton **ƒ** sur chaque réglage : `largeur`, `largeur/2+3`…).
   **Fait : arbre éditable** (Historique : renommer, monter/descendre, désactiver/réactiver, supprimer) et **masse estimée**
-  (densité saisie par vous : aucune valeur inventée). À faire : solveur de contraintes (les cotes sont déjà des valeurs stockées), filetages, coque, symétrie/répétitions, bibliothèque de pièces,
-  import STL, 3MF/OBJ, volume/masse, fixations, charnières.
+  (densité saisie par vous : aucune valeur inventée). **Fait aussi** : contraintes d'esquisse (horizontal, vertical, parallèle,
+  perpendiculaire, égal, coïncident, rayons égaux, tangent ; lignes, polylignes et cercles), symétrie et répétitions (linéaire,
+  circulaire, miroir), coque, trous pour vis métriques (passage / taraudage, jeux saisis par filament), exports 3MF et OBJ,
+  bibliothèque de pièces paramétriques (entretoise, boîte ouverte, plaque percée, tube : cotes = variables) et import STL en
+  référence fantôme (affichage seul, non exporté, non conservé).
+  **Pas encore fait** : filetage hélicoïdal réel, fixations (écrou captif, insert, queue d'aronde, rainure en T, clips,
+  quart de tour, tenon-mortaise, aimant, trou de serrure, logement de roulement), charnières, contraintes sur rectangles/arcs/polygones,
+  cotes d'esquisse liées aux variables, STL importé combinable avec la pièce.
 - Phase 3 : assemblages, mises en plan 2D, STEP, SVG/DXF. Phase 4 : mode formation.
 
 ## Licences

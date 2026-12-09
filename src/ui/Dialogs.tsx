@@ -2,9 +2,10 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   duplicateProject, engine, installApp, exportProjectText, importProjectText, newProject, openProject, openSketch, removeProject, requestView,
-  set, setFilament, setVariables, variableUses, startPrimitive, state, toast, useApp, type ViewName, refreshProjects,
+  set, setFilament, addLibraryPart, importReference, clearReference, setVariables, variableUses, startPrimitive, state, toast, useApp, type ViewName, refreshProjects,
 } from "../app";
 import { PLANES } from "../model/doc";
+import { LIBRARY } from "../model/library";
 import { evaluate } from "../model/expr";
 import type { Variable } from "../model/types";
 import { DEFAULT_FILAMENTS, PRINTERS, type FilamentProfile } from "../model/profiles";
@@ -30,6 +31,7 @@ export function Dialogs() {
     case "settings": return <SettingsDialog />;
     case "help": return <HelpDialog />;
     case "variables": return <VariablesDialog />;
+    case "library": return <LibraryDialog />;
     default: return null;
   }
 }
@@ -85,13 +87,14 @@ function ViewsSheet() {
 
 function MenuSheet() {
   const app = useApp();
-  const go = (d: "projects" | "export" | "settings" | "help" | "variables") => set({ dialog: d });
+  const go = (d: "projects" | "export" | "settings" | "help" | "variables" | "library") => set({ dialog: d });
   return (
     <Sheet title="Menu" onClose={close} testId="menu-sheet">
       <div class="list">
         <button class="list-item row-i" onClick={() => go("projects")} data-testid="menu-projects"><IFolder /><span><b>Projets</b><small>Ouvrir, créer, dupliquer, supprimer</small></span></button>
         <button class="list-item row-i" onClick={() => go("export")} data-testid="menu-export"><IDownload /><span><b>Exporter</b><small>Fichier STL pour l'impression, image, projet</small></span></button>
         <button class="list-item row-i" onClick={() => go("variables")} data-testid="menu-variables"><IVar /><span><b>Variables</b><small>Noms et formules pour piloter les cotes{(state.doc.variables ?? []).length ? ` · ${(state.doc.variables ?? []).length}` : ""}</small></span></button>
+        <button class="list-item row-i" onClick={() => go("library")} data-testid="menu-library"><IPlus /><span><b>Bibliothèque et STL</b><small>Pièces paramétriques, STL de référence{state.reference ? ` · ${state.reference.name}` : ""}</small></span></button>
         <button class="list-item row-i" onClick={() => go("settings")} data-testid="menu-settings"><ISettings /><span><b>Filament et imprimante</b><small>{filamentName(state.doc.settings.filamentId)} · {PRINTERS[0].name}</small></span></button>
         {app.canInstall && (
           <button class="list-item row-i" onClick={() => { close(); void installApp(); }} data-testid="menu-install"><IDownload /><span><b>Installer l'application</b><small>Icône sur l'écran d'accueil, fonctionne hors ligne</small></span></button>
@@ -373,6 +376,61 @@ function HelpDialog() {
 
 
 // ------------------------------------------------------------------ variables --
+
+function LibraryDialog() {
+  const app = useApp();
+  const [sel, setSel] = useState(LIBRARY[0].id);
+  const part = LIBRARY.find((p) => p.id === sel)!;
+  const [vals, setVals] = useState<Record<string, string>>({});
+  const [error, setError] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+  const val = (k: string, d: number) => vals[k] ?? String(d);
+  const add = () => {
+    const v: Record<string, number> = {};
+    for (const p of part.params) v[p.key] = Number(val(p.key, p.value).replace(",", "."));
+    const err = addLibraryPart(sel, v);
+    if (err) setError(err);
+  };
+  const onFile = async (e: Event) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    const err = importReference(await file.arrayBuffer(), file.name);
+    if (err) setError(err);
+  };
+  const ref = app.reference;
+  const r = (n: number) => String(Math.round(n * 10) / 10).replace(".", ",");
+  return (
+    <Sheet title="Bibliothèque et STL" onClose={close} wide testId="library-dialog">
+      <h4>Pièces paramétriques</h4>
+      <div class="chip-group">
+        {LIBRARY.map((p) => <button key={p.id} class={`chip${p.id === sel ? " on" : ""}`} onClick={() => { setSel(p.id); setVals({}); setError(""); }} data-testid={`lib-${p.id}`}>{p.label}</button>)}
+      </div>
+      <p class="hint">{part.note} Les cotes deviennent des variables, modifiables ensuite dans le menu Variables.</p>
+      {part.params.map((p) => (
+        <label class="row" key={p.key}>
+          <span class="grow">{p.label} (mm)</span>
+          <input type="text" inputMode="decimal" value={val(p.key, p.value)} onInput={(e) => { setVals({ ...vals, [p.key]: (e.target as HTMLInputElement).value }); setError(""); }} data-testid={`lib-param-${p.key}`} />
+        </label>
+      ))}
+      {error && <p class="error" data-testid="lib-error">{error}</p>}
+      <Btn primary onClick={add} testId="lib-add"><IPlus size={18} />Ajouter au projet</Btn>
+      <h4>STL de référence</h4>
+      <p class="hint">Un STL importé s'affiche en fantôme pour vous aider à dessiner autour (par exemple une carte électronique). Il ne fait pas partie de la pièce, n'est pas exporté et n'est pas conservé après la fermeture du projet.</p>
+      <div class="row wrap">
+        <Btn onClick={() => fileRef.current?.click()} testId="stl-import"><IUpload size={18} />Importer un STL</Btn>
+        <input ref={fileRef} type="file" accept=".stl,model/stl,application/sla" hidden onChange={onFile} data-testid="stl-import-file" />
+        {ref && <Btn onClick={clearReference} testId="stl-clear">Retirer</Btn>}
+      </div>
+      {ref && (
+        <p class="hint" data-testid="stl-info">
+          {ref.name} · {ref.mesh.triangles} triangles · {r(ref.mesh.bbox.max[0] - ref.mesh.bbox.min[0])} × {r(ref.mesh.bbox.max[1] - ref.mesh.bbox.min[1])} × {r(ref.mesh.bbox.max[2] - ref.mesh.bbox.min[2])} mm · volume {r(ref.mesh.volume / 1000)} cm³ (fiable si le maillage est fermé)
+        </p>
+      )}
+    </Sheet>
+  );
+}
 
 function VariablesDialog() {
   const app = useApp();

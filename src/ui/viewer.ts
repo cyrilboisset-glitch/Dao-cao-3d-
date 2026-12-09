@@ -47,6 +47,7 @@ export class Viewer {
 
   private mesh: MeshResult | null = null;
   private partMesh: THREE.Mesh | null = null;
+  private refMesh: THREE.Mesh | null = null;
   private partEdges: THREE.LineSegments | null = null;
   private triFace = new Int32Array(0);
   private selFace: THREE.Mesh | null = null;
@@ -341,6 +342,21 @@ export class Viewer {
   }
 
   // -------------------------------------------------------------- the part --
+
+  /** Ghosted display-only mesh (imported STL). Never picked or snapped to. */
+  setReference(positions: Float32Array | null) {
+    if (this.refMesh) { this.scene.remove(this.refMesh); this.refMesh.geometry.dispose(); (this.refMesh.material as THREE.Material).dispose(); this.refMesh = null; }
+    if (positions) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      g.computeVertexNormals();
+      const mat = new THREE.MeshStandardMaterial({ color: 0xe0a458, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide, roughness: 0.8 });
+      this.refMesh = new THREE.Mesh(g, mat);
+      this.refMesh.raycast = () => {};
+      this.scene.add(this.refMesh);
+    }
+    this.requestRender();
+  }
 
   setMesh(mesh: MeshResult | null) {
     this.mesh = mesh;

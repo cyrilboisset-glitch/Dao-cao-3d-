@@ -1234,6 +1234,66 @@ async function main() {
     if (await p.locator(T("confirm-discard")).count()) await click(p, "confirm-discard");
     await settle(p);
 
+    // =====================================================================================
+    section("Bibliothèque et STL de référence");
+    {
+      await click(p, "menu-btn");
+      await click(p, "menu-projects");
+      await click(p, "project-new");
+      await settle(p);
+      await click(p, "menu-btn");
+      await click(p, "menu-library");
+      await click(p, "lib-spacer");
+      await p.fill(T("lib-param-d"), "12");
+      await click(p, "lib-add");
+      check("entretoise invalide refusée (trou > diamètre)", (await p.locator(T("lib-error")).innerText()).includes("plus petit"));
+      await p.fill(T("lib-param-d"), "4");
+      await click(p, "lib-add");
+      await settle(p);
+      const sm = await mesh(p);
+      check("entretoise ajoutée (volume π·(25−4)·8)", sm && approx(sm.volume, Math.PI * 21 * 8, 1e-2), sm && sm.volume);
+      check("ses cotes sont des variables", await p.evaluate(() => (window.__app.doc.variables || []).map((v) => v.name).join(",")) === "entretoise1_D,entretoise1_H,entretoise1_d");
+      await click(p, "menu-btn");
+      await click(p, "menu-library");
+      await click(p, "lib-open-box");
+      await click(p, "lib-add");
+      await settle(p);
+      const bm = await mesh(p);
+      check("boîte ajoutée à côté, sans fusionner (volume cumulé)", bm && approx(bm.volume, Math.PI * 21 * 8 + (60 * 40 * 25 - 56 * 36 * 23), 1e-2), bm && bm.volume);
+      const fs = require("fs");
+      const stlPath = require("path").join(require("os").tmpdir(), "ref-cube.stl");
+      fs.writeFileSync(stlPath, `solid c
+facet normal 0 0 1
+outer loop
+vertex 0 0 0
+vertex 10 0 0
+vertex 0 10 0
+endloop
+endfacet
+facet normal 0 0 1
+outer loop
+vertex 10 0 0
+vertex 10 10 0
+vertex 0 10 0
+endloop
+endfacet
+endsolid c`);
+      await click(p, "menu-btn");
+      await click(p, "menu-library");
+      await p.setInputFiles(T("stl-import-file"), stlPath);
+      await settle(p);
+      check("STL importé comme référence", await p.evaluate(() => !!window.__app.reference && window.__app.reference.mesh.triangles === 2));
+      await click(p, "menu-btn");
+      await click(p, "menu-library");
+      check("infos du STL affichées", (await p.locator(T("stl-info")).innerText()).includes("2 triangles"));
+      await click(p, "stl-clear");
+      check("STL retiré", await p.evaluate(() => window.__app.reference === null));
+      const bm2 = await mesh(p);
+      check("la pièce n'est pas modifiée par la référence", bm2 && approx(bm2.volume, bm.volume, 1e-6));
+      await p.keyboard.press("Escape");
+      await settle(p);
+    }
+
     // ---- robustness: refused operations and broken dependencies
     section("Robustesse : opérations refusées, dépendances cassées");
     await click(p, "menu-btn");

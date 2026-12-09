@@ -63,6 +63,7 @@ export function ViewerPane() {
 
   // ---- state -> viewer --------------------------------------------------------
   useEffect(() => { viewer.current?.setMesh(app.result?.mesh ?? null); }, [app.result]);
+  useEffect(() => { viewer.current?.setReference(app.reference?.mesh.positions ?? null); }, [app.reference]);
   useEffect(() => { viewer.current?.setSelection(app.selection); }, [app.selection, app.result]);
   useEffect(() => { if (app.fitTick) viewer.current?.frameNow(); }, [app.fitTick]);
   useEffect(() => { if (app.viewReq) viewer.current?.setView(app.viewReq.name); }, [app.viewReq]);
