@@ -1,7 +1,7 @@
 // Feature editors: one panel per operation, with live preview, numeric entry and OK / Cancel.
-import { useMemo, useRef } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import {
-  cancelEdit, commitEdit, currentEditStatus, deleteFeature, oppositeFaceRef, openTuto, pairThreadWithHole, state, updateFeature, useApp,
+  cancelEdit, commitEdit, currentEditStatus, deleteFeature, listExternalHoles, oppositeFaceRef, openTuto, pairThreadWithExternalHole, pairThreadWithHole, type ExternalHole, state, updateFeature, useApp,
 } from "../app";
 import type {
   BoolMode, ChamferFeature, PatternFeature, ShellFeature, ThreadFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, PrimitiveFeature, RevolveFeature, Vec3,
@@ -376,6 +376,7 @@ function ThreadForm({ f, upd }: { f: ThreadFeature; upd: Upd }) {
   const D = f.r * 2;
   const sizes = specsForDiameter(D);
   const holes = tappedHoles(state.doc.features);
+  const [ext, setExt] = useState<ExternalHole[] | null>(null);
   const profile: ThreadProfile = f.profile ?? "iso";
   const maxLen = Math.max(1, f.rodLen - f.offset);
   const flip = () => {
@@ -394,7 +395,20 @@ function ThreadForm({ f, upd }: { f: ThreadFeature; upd: Upd }) {
           ))}
         </div>
       )}
-      {f.pair && holes.some((h) => h.id === f.pair) && <div class="hint" data-testid="pair-note">Adapté au trou choisi : pas, profil et diamètre de la tige (Ø{String(Math.round(D * 1000) / 1000).replace(".", ",")} mm). Modifiez le trou puis touchez-le de nouveau pour réadapter.</div>}
+      {ext === null ? (
+        <Btn onClick={() => void listExternalHoles().then(setExt)} testId="pair-other-projects">Trous taraudés des autres projets…</Btn>
+      ) : ext.length === 0 ? (
+        <div class="hint" data-testid="pair-ext-none">Aucun trou taraudé dans les autres projets enregistrés.</div>
+      ) : (
+        <div class="chips" aria-label="Trous taraudés des autres projets" data-testid="pair-ext-holes">
+          {ext.map((x) => (
+            <button key={x.project + x.hole.id} type="button" class={`chip${f.pairFrom?.project === x.project && f.pairFrom.hole === x.hole.id ? " on" : ""}`} data-testid={`pair-ext-${x.hole.id}`}
+              onClick={() => void pairThreadWithExternalHole(f.id, x.project, x.hole.id)}>{x.projectName} : {x.label}</button>
+          ))}
+        </div>
+      )}
+      {f.pairFrom && <div class="hint" data-testid="pair-ext-note">Adapté au trou « {f.pairFrom.label} » du projet « {f.pairFrom.name} » : pas, profil et diamètre de la tige (Ø{String(Math.round(D * 1000) / 1000).replace(".", ",")} mm). C'est une copie : si le trou change dans l'autre projet, touchez-le de nouveau pour réadapter.</div>}
+      {f.pair && !f.pairFrom && holes.some((h) => h.id === f.pair) && <div class="hint" data-testid="pair-note">Adapté au trou choisi : pas, profil et diamètre de la tige (Ø{String(Math.round(D * 1000) / 1000).replace(".", ",")} mm). Modifiez le trou puis touchez-le de nouveau pour réadapter.</div>}
       <Segmented label="Profil" value={profile} options={(Object.keys(THREAD_PROFILES) as ThreadProfile[]).map((v) => ({ value: v, label: THREAD_PROFILES[v].label }))} onChange={(p) => upd({ ...f, profile: p })} testId="thread-profile" />
       {sizes.length > 0 && (
         <div class="chips" aria-label="Tailles normalisées" data-testid="thread-specs">

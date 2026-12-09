@@ -52,21 +52,27 @@ export type Adapted = { changed: Feature[]; warning?: string } | { error: string
  * (the rod's own cylinder is resized when it is a simple cylinder; otherwise only the thread is adapted).
  */
 export function adaptThreadToHole(features: Feature[], threadId: string, holeId: string): Adapted {
-  const t = features.find((f): f is ThreadFeature => f.id === threadId && f.kind === "thread");
   const h = features.find((f): f is HoleFeature => f.id === holeId && f.kind === "hole");
-  if (!t || !h) return { error: "Le filet ou le trou est introuvable." };
-  const info = holeThreadInfo(h);
+  const info = h ? holeThreadInfo(h) : null;
+  if (!h) return { error: "Le filet ou le trou est introuvable." };
   if (!info) return { error: "Ce trou n'est pas taraudé." };
+  return adaptThreadToInfo(features, threadId, info, holeId);
+}
+
+/** Same adaptation from a thread description (e.g. read from a tapped hole of another project, then `from` says where it came from). */
+export function adaptThreadToInfo(features: Feature[], threadId: string, info: HoleThread, pair: string, from?: ThreadFeature["pairFrom"]): Adapted {
+  const t = features.find((f): f is ThreadFeature => f.id === threadId && f.kind === "thread");
+  if (!t) return { error: "Le filet ou le trou est introuvable." };
   const R = info.D / 2;
   const src = rodSource(features, t);
   if (src) {
     const bind = { ...(src.bind ?? {}) };
     delete bind["p.r"]; // a variable bound to the rod's diameter would undo the adaptation
     const rod: PrimitiveFeature = { ...src, p: { ...src.p, r: R }, ...(Object.keys(bind).length ? { bind } : { bind: undefined }) };
-    const th: ThreadFeature = { ...t, r: R, pitch: info.pitch, profile: info.profile, pair: holeId };
+    const th: ThreadFeature = { ...t, r: R, pitch: info.pitch, profile: info.profile, pair, pairFrom: from };
     return { changed: [rod, th] };
   }
-  const th: ThreadFeature = { ...t, pitch: info.pitch, profile: info.profile, pair: holeId };
+  const th: ThreadFeature = { ...t, pitch: info.pitch, profile: info.profile, pair, pairFrom: from };
   return {
     changed: [th],
     warning: `La tige n'est pas un cylindre simple : son diamètre (Ø${fmt(t.r * 2)}) n'a pas pu être changé. Le trou demande Ø${fmt(info.D)} : modifiez la tige à la main.`,

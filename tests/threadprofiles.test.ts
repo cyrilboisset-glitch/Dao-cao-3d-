@@ -81,7 +81,7 @@ describe("wide thread in a tapped hole", () => {
   }
 });
 
-import { adaptThreadToHole, holeThreadInfo, tappedHoles } from "../src/model/pairing";
+import { adaptThreadToHole, adaptThreadToInfo, holeThreadInfo, tappedHoles } from "../src/model/pairing";
 import type { Feature, HoleFeature } from "../src/model/types";
 
 describe("thread that adapts to the hole", () => {
@@ -127,6 +127,21 @@ describe("thread that adapts to the hole", () => {
     expect(th.r).toBeCloseTo(5.5, 6); expect(th.pitch).toBe(2); expect(th.profile).toBe("trap"); expect(th.pair).toBe("h1");
     expect(cy.p.r).toBeCloseTo(5.5, 6);
     expect(r.warning).toBeUndefined();
+  });
+
+  it("a rod adapts to a hole of ANOTHER project from the thread description, and remembers where it came from", () => {
+    const rod = cyl(4, 20);
+    const thread: Feature = { id: "t1", kind: "thread", point: [0, 0, 0], dir: [0, 0, 1], r: 4, pitch: 1, length: 20, offset: 0, rodLen: 20 };
+    const otherHole = custom(9, 2, "acme"); // lives in project A
+    const info = holeThreadInfo(otherHole)!;
+    const from = { project: "projA", name: "Support", hole: otherHole.id, label: info.label };
+    const r = adaptThreadToInfo([rod, thread], "t1", info, otherHole.id, from); // project B has no such hole
+    expect("error" in r).toBe(false);
+    if ("error" in r) return;
+    const th = r.changed.find((f) => f.kind === "thread") as import("../src/model/types").ThreadFeature;
+    expect(th.r).toBeCloseTo(5.5, 6); expect(th.pitch).toBe(2); expect(th.profile).toBe("acme");
+    expect(th.pairFrom).toEqual(from);
+    expect(adaptThreadToHole([rod, thread], "t1", "h1")).toEqual({ error: "Le filet ou le trou est introuvable." });
   });
 
   it("a rod that is not a simple cylinder keeps its diameter and gets a warning", () => {

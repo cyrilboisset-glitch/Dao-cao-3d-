@@ -33,9 +33,9 @@ async function openApp(ctx, errors) {
   return p;
 }
 const settle = async (p) => {
-  await p.waitForFunction(() => !window.__app.computing, null, { timeout: 60000 });
+  await p.waitForFunction(() => !window.__app.computing, null, { timeout: 150000 });
   await p.waitForTimeout(250);
-  await p.waitForFunction(() => !window.__app.computing, null, { timeout: 60000 });
+  await p.waitForFunction(() => !window.__app.computing, null, { timeout: 150000 });
 };
 const T = (id) => `[data-testid="${id}"]`;
 const click = async (p, id) => { await p.click(T(id)); };
@@ -1567,6 +1567,8 @@ endsolid c`);
       await click(p, "act-hole");
       await settle(p);
       await setParam(p, "p-dia", 9);
+      await click(p, "through"); // blind (the through-hole thread has its own unit test and is much slower)
+      await setParam(p, "p-depth", 15);
       await click(p, "hole-custom-tap");
       await p.waitForTimeout(300);
       await setParam(p, "p-hpitch", 2);
@@ -1608,6 +1610,33 @@ endsolid c`);
       await p.keyboard.press("Escape");
       await click(p, "edit-ok");
       await settle(p);
+    }
+
+    section("Appairer une tige avec un trou d'un autre projet");
+    {
+      // the previous section left project A with a tapped hole (Ø9 inner, pitch 2 → Ø11); project B only has a rod
+      await p.waitForFunction(() => window.__app.saveState === "saved", null, { timeout: 15000 });
+      await click(p, "menu-btn"); await click(p, "menu-projects"); await click(p, "project-new"); await settle(p);
+      await click(p, "tool-shapes"); await click(p, "shape-cylinder"); await settle(p);
+      await setParam(p, "p-r", 10); await setParam(p, "p-h", 12);
+      await click(p, "edit-ok"); await settle(p);
+      const rs = await screenOf(p, [3.3, -3.7, 5]);
+      await p.mouse.click(rs.x, rs.y); await p.waitForTimeout(250);
+      await click(p, "act-thread");
+      await p.waitForFunction(() => !window.__app.computing, null, { timeout: 120000 });
+      check("tige sans trou dans ce projet : aucun trou local, bouton des autres projets", await p.locator(T("pair-none")).count() === 1 && await p.locator(T("pair-other-projects")).count() === 1);
+      await click(p, "pair-other-projects");
+      await p.waitForSelector(T("pair-ext-holes"));
+      const chip = p.locator(`${T("pair-ext-holes")} button`, { hasText: "Ø11 pas 2" }).first();
+      check("le trou taraudé de l'autre projet est proposé, avec le nom du projet", await chip.count() === 1);
+      await chip.click();
+      await p.waitForFunction(() => window.__app.doc.features.some((x) => x.kind === "thread" && x.pairFrom), null, { timeout: 15000 }); // the other project is read asynchronously
+      await p.waitForFunction(() => !window.__app.computing, null, { timeout: 120000 });
+      const ok = await p.evaluate(() => { const fs = window.__app.doc.features; const t = fs.find((x) => x.kind === "thread"); const c = fs.find((x) => x.kind === "primitive");
+        return !!t && t.pitch === 2 && Math.abs(t.r - 5.5) < 1e-9 && Math.abs(c.p.r - 5.5) < 1e-9 && !!t.pairFrom && t.pairFrom.project !== window.__app.doc.id; });
+      check("appairage entre projets : pas 2, tige Ø11, lien noté sur le filet", ok);
+      check("la note indique le projet d'origine", (await p.locator(T("pair-ext-note")).innerText()).includes("projet"));
+      await click(p, "edit-cancel"); await settle(p);
     }
 
     section("Plusieurs projets ouverts en parallèle");

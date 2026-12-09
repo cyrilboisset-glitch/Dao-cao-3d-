@@ -209,6 +209,8 @@ export interface ThreadFeature extends FeatureBase {
   profile?: "iso" | "trap" | "acme" | "square";
   /** Id of the tapped hole this thread was adapted to. */
   pair?: string;
+  /** Set when that hole lives in another project: a copy of what was read there (the projects are not linked afterwards). */
+  pairFrom?: { project: string; name: string; hole: string; label: string };
   /** ISO 965 tolerance position of the external thread (h = no allowance) and the extra diametral clearance typed by the user. */
   fit?: { pos: string; extra: number; /** Extra clearance as a percentage of the nominal diameter. */ pct?: number };
 }

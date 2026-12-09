@@ -1,8 +1,8 @@
 // Application state and actions. The UI reads `state` (via useApp) and calls the actions.
-import { adaptThreadToHole } from "./model/pairing";
+import { adaptThreadToHole, adaptThreadToInfo, holeThreadInfo, tappedHoles } from "./model/pairing";
 import { useEffect, useState } from "preact/hooks";
 import { EngineClient } from "./engine/client";
-import type { ComputeResult, DocumentModel, EdgeRef, Constraint, FaceRef, Feature, PlaneDef, PrimitiveShape, ShellFeature, SketchEntity, Variable, Vec3 } from "./model/types";
+import type { ComputeResult, DocumentModel, EdgeRef, Constraint, FaceRef, Feature, HoleFeature, PlaneDef, PrimitiveShape, ShellFeature, SketchEntity, Variable, Vec3 } from "./model/types";
 import {
   applyBindings, defaultPattern, PATTERN_SOURCES, moveProblem, variableProblem, variableValues, createDoc, defaultExtrude, defaultHole, defaultPrimitive, defaultRevolve, defaultSketch, featureLabel, getFeature,
   parseProject, planeFromFace, replaceFeature, serializeProject, usedSketches, withFeatures,
@@ -345,6 +345,35 @@ export function updateFeature(f: Feature, live = false) {
   if (!state.edit) return;
   set({ doc: applyBindings(replaceFeature(state.doc, f)) });
   recompute(live ? "draft" : "fine");
+}
+
+export interface ExternalHole { project: string; projectName: string; hole: HoleFeature; label: string }
+
+/** Tapped holes of the other saved projects (the current one is excluded). */
+export async function listExternalHoles(): Promise<ExternalHole[]> {
+  const out: ExternalHole[] = [];
+  for (const p of await storage.listProjects()) {
+    if (p.id === state.doc.id) continue;
+    const d = p.id === state.doc.id ? null : await storage.loadProject(p.id);
+    for (const hole of d ? tappedHoles(d.features) : []) out.push({ project: p.id, projectName: p.name, hole, label: holeThreadInfo(hole)!.label });
+  }
+  return out;
+}
+
+/** Adapts the thread being edited to a tapped hole of another project (read again from storage now, so it is up to date). */
+export async function pairThreadWithExternalHole(threadId: string, projectId: string, holeId: string) {
+  if (!state.edit) return;
+  const d = await storage.loadProject(projectId);
+  const hole = d?.features.find((f): f is HoleFeature => f.kind === "hole" && f.id === holeId);
+  const info = hole ? holeThreadInfo(hole) : null;
+  if (!d || !hole || !info) return toast("Ce trou n'existe plus dans l'autre projet.", "error");
+  const r = adaptThreadToInfo(state.doc.features, threadId, info, holeId, { project: projectId, name: d.name, hole: holeId, label: info.label });
+  if ("error" in r) return toast(r.error, "error");
+  let doc = state.doc;
+  for (const f of r.changed) doc = replaceFeature(doc, f);
+  set({ doc: applyBindings(doc) });
+  recompute("fine");
+  if (r.warning) toast(r.warning, "info");
 }
 
 /** Adapts the thread being edited (pitch, profile and the rod's diameter) to a tapped hole. */
