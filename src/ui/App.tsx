@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
-  cancelEdit, clearSelection, commitEdit, deleteFeature, editFeature, fitView, redo, renameProject, requestView, saveNow, set,
+  cancelEdit, clearSelection, commitEdit, deleteFeature, editFeature, fitView, moveFeature, redo, renameFeature, setDensity, toggleSuppressed, renameProject, requestView, saveNow, set,
   sketchIsUsed, startExtrude, startRevolve, state, undo, useApp, type ViewName,
 } from "../app";
-import { featureLabel, fmt } from "../model/doc";
+import { featureLabel, fmt, moveProblem } from "../model/doc";
 import { analyzeProfile } from "../sketch/profile";
 import { Btn, Segmented } from "./components";
 import { Dialogs } from "./Dialogs";
 import { EditPanel } from "./EditPanel";
 import {
-  ICube, IExtrude, IList, IMenu, IRedo, IRevolve, IRuler, ISketch, IUndo, IWarn, IClose, IEye, IHole, IFillet, IChamfer, ITrash,
+  ICube, IExtrude, IList, IMenu, IRedo, IRevolve, IRuler, ISketch, IUndo, IWarn, IClose, IEye, IHole, IFillet, IChamfer, ITrash, IEyeOff, IUp, IDown, IEdit,
 } from "./icons";
 import { SketchEditor } from "./SketchEditor";
 import { ViewerPane } from "./ViewerPane";
@@ -93,6 +93,8 @@ const KIND_ICON = { primitive: ICube, sketch: ISketch, extrude: IExtrude, revolv
 
 function HistoryPanel() {
   const app = useApp();
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState("");
   const mesh = app.result?.mesh;
   return (
     <aside class="panel history" data-testid="history-panel" aria-label="Historique des opérations">
@@ -105,24 +107,38 @@ function HistoryPanel() {
           <div class="facts" data-testid="part-info">
             <div><span>Dimensions</span><b data-testid="part-size">{mesh.bbox ? mesh.bbox.max.map((v, i) => fmt(v - mesh.bbox!.min[i], 2)).join(" × ") : "—"} mm</b></div>
             <div><span>Volume</span><b>{fmt(mesh.volume / 1000, 2)} cm³</b></div>
+            <div><span>Densité (g/cm³)</span><input class="density-input" type="text" inputMode="decimal" placeholder="à saisir" defaultValue={app.doc.settings.density ? String(app.doc.settings.density).replace(".", ",") : ""} data-testid="density-input" aria-label="Densité du matériau en g/cm³"
+              onBlur={(e) => { const t = (e.target as HTMLInputElement).value.trim().replace(",", "."); const v = t === "" ? undefined : Number(t); setDensity(v !== undefined && Number.isFinite(v) && v > 0 && v < 30 ? v : undefined); }} /></div>
+            {app.doc.settings.density ? <div><span>Masse (pièce pleine)</span><b data-testid="part-mass">{fmt((mesh.volume / 1000) * app.doc.settings.density, 1)} g</b></div> : null}
             <div><span>Étanche</span><b class={mesh.watertight ? "ok" : "bad"} data-testid="part-watertight">{mesh.watertight ? "Oui" : "Non"}</b></div>
           </div>
         )}
         {!app.doc.features.length && <p class="hint">Aucune opération. Ajoutez une forme ou une esquisse.</p>}
         <ol class="feature-list" data-testid="feature-list">
-          {app.doc.features.map((f) => {
+          {app.doc.features.map((f, i) => {
             const st = app.result?.statuses[f.id];
             const Icon = KIND_ICON[f.kind];
             const used = f.kind === "sketch" && sketchIsUsed(f.id);
             const closed = f.kind === "sketch" && analyzeProfile(f.entities).loops.length > 0;
             return (
-              <li key={f.id} class={st && !st.ok ? "bad" : ""} data-testid="feature-item" data-kind={f.kind}>
-                <button class="feature-main" onClick={() => editFeature(f.id)} aria-label={`Modifier ${featureLabel(f)}`}>
-                  <Icon size={20} />
-                  <span>{featureLabel(f)}</span>
-                  {st && !st.ok && <IWarn size={16} />}
-                </button>
-                {f.kind === "sketch" && !used && closed && (
+              <li key={f.id} class={`${st && !st.ok ? "bad" : ""}${f.suppressed ? " off" : ""}`} data-testid="feature-item" data-kind={f.kind} data-suppressed={f.suppressed ? "1" : "0"}>
+                {renaming === f.id ? (
+                  <input class="rename-input" type="text" autoFocus value={nameDraft} maxLength={60} data-testid="feature-rename-input" aria-label="Nom de l'opération"
+                    onInput={(e) => setNameDraft((e.target as HTMLInputElement).value)}
+                    onBlur={() => { renameFeature(f.id, nameDraft); setRenaming(null); }}
+                    onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { setRenaming(null); } }} />
+                ) : (
+                  <button class="feature-main" onClick={() => editFeature(f.id)} aria-label={`Modifier ${featureLabel(f)}`}>
+                    <Icon size={20} />
+                    <span>{featureLabel(f)}</span>
+                    {st && !st.ok && <IWarn size={16} />}
+                  </button>
+                )}
+                <button class="icon-btn" onClick={() => { setNameDraft(f.name ?? featureLabel(f)); setRenaming(f.id); }} aria-label={`Renommer ${featureLabel(f)}`} data-testid="feature-rename"><IEdit size={18} /></button>
+                <button class="icon-btn" onClick={() => moveFeature(f.id, -1)} disabled={i === 0 || !!moveProblem(app.doc, f.id, i - 1)} aria-label="Monter" data-testid="feature-up"><IUp size={18} /></button>
+                <button class="icon-btn" onClick={() => moveFeature(f.id, 1)} disabled={i === app.doc.features.length - 1 || !!moveProblem(app.doc, f.id, i + 1)} aria-label="Descendre" data-testid="feature-down"><IDown size={18} /></button>
+                <button class="icon-btn" onClick={() => toggleSuppressed(f.id)} aria-pressed={!!f.suppressed} aria-label={f.suppressed ? `Réactiver ${featureLabel(f)}` : `Désactiver ${featureLabel(f)}`} data-testid="feature-toggle">{f.suppressed ? <IEyeOff size={18} /> : <IEye size={18} />}</button>
+                {f.kind === "sketch" && !used && closed && !f.suppressed && (
                   <span class="feature-actions">
                     <Btn onClick={() => startExtrude(f.id)} testId="hist-extrude"><IExtrude size={16} />Extruder</Btn>
                     <Btn onClick={() => startRevolve(f.id)} testId="hist-revolve"><IRevolve size={16} />Révolution</Btn>

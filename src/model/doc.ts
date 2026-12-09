@@ -26,6 +26,22 @@ export const withFeatures = (doc: DocumentModel, features: Feature[]): DocumentM
 
 export const getFeature = (doc: DocumentModel, id: string) => doc.features.find((f) => f.id === id);
 
+/** Can `id` move to position `to`? A sketch must stay before the extrusion/revolution that uses it. Returns a French reason when not. */
+export function moveProblem(doc: DocumentModel, id: string, to: number): string | null {
+  const from = doc.features.findIndex((f) => f.id === id);
+  if (from < 0 || to < 0 || to >= doc.features.length || to === from) return "Déplacement impossible.";
+  const next = doc.features.slice();
+  const [f] = next.splice(from, 1);
+  next.splice(to, 0, f);
+  const pos = new Map(next.map((x, i) => [x.id, i]));
+  for (const x of next) {
+    if ((x.kind === "extrude" || x.kind === "revolve") && (pos.get(x.sketch) ?? -1) > (pos.get(x.id) ?? 0)) {
+      return "Une extrusion ou une révolution doit rester après son esquisse.";
+    }
+  }
+  return null;
+}
+
 export function replaceFeature(doc: DocumentModel, f: Feature): DocumentModel {
   return withFeatures(doc, doc.features.map((x) => (x.id === f.id ? f : x)));
 }
@@ -165,6 +181,7 @@ export function parseProject(text: string): DocumentModel {
     settings: {
       printerId: typeof d.settings?.printerId === "string" ? d.settings.printerId : DEFAULT_PRINTER_ID,
       filamentId: typeof d.settings?.filamentId === "string" ? d.settings.filamentId : DEFAULT_FILAMENT_ID,
+      ...(typeof d.settings?.density === "number" && d.settings.density > 0 && d.settings.density < 30 ? { density: d.settings.density } : {}),
     },
     features: d.features.map((f) => {
       if (f.bind === undefined) return f;

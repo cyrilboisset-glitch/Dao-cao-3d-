@@ -15,6 +15,10 @@ export const IEye = mk(<><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" 
 export const ICheck = mk(<path d="m5 12 5 5 9-10" />);
 export const IClose = mk(<path d="M6 6l12 12M18 6 6 18" />);
 export const ITrash = mk(<><path d="M4 7h16M10 11v6M14 11v6" /><path d="M6 7l1 13h10l1-13M9 7V4h6v3" /></>);
+export const IEyeOff = mk(<><path d="M3 3l18 18" /><path d="M10.6 6.1A9.7 9.7 0 0 1 12 6c6 0 10 6 10 6a17 17 0 0 1-3.2 3.9M6.5 7.6C3.9 9.4 2 12 2 12s4 7 10 7c1.6 0 3-.4 4.3-1" /></>);
+export const IUp = mk(<path d="M6 15l6-6 6 6" />);
+export const IDown = mk(<path d="M6 9l6 6 6-6" />);
+export const IEdit = mk(<><path d="M4 20h4L19 9l-4-4L4 16v4z" /></>);
 export const IPlus = mk(<path d="M12 5v14M5 12h14" />);
 export const IFit = mk(<><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></>);
 export const IHole = mk(<><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3.5" /></>);

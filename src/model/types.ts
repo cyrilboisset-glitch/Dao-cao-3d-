@@ -51,6 +51,8 @@ interface FeatureBase {
   name?: string;
   /** Parameters driven by an expression over the named variables (key as in doc.ts PARAMS). The numeric value stored in the feature is the last evaluation. */
   bind?: Record<string, string>;
+  /** Disabled in the tree: skipped by the engine but kept in the project. */
+  suppressed?: boolean;
 }
 
 export interface PrimitiveFeature extends FeatureBase {
@@ -137,6 +139,8 @@ export type FeatureKind = Feature["kind"];
 export interface DocSettings {
   printerId: string;
   filamentId: string;
+  /** Density of the printed material in g/cm³, typed by the user (no default is invented). */
+  density?: number;
 }
 
 export interface DocumentModel {

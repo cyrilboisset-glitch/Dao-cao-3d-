@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluate, usedNames } from "../src/model/expr";
-import { applyBindings, createDoc, defaultExtrude, defaultPrimitive, parseProject, serializeProject, variableProblem, variableValues, withFeatures } from "../src/model/doc";
+import { moveProblem, applyBindings, createDoc, defaultExtrude, defaultPrimitive, parseProject, serializeProject, variableProblem, variableValues, withFeatures } from "../src/model/doc";
 
 describe("expressions", () => {
   it("arithmetic and precedence", () => {
@@ -76,5 +76,25 @@ describe("variables in a document", () => {
     const bad = JSON.parse(serializeProject(base));
     bad.doc.variables = [{ name: "x y", expr: "1" }];
     expect(() => parseProject(JSON.stringify(bad))).toThrow(/Variables/);
+  });
+});
+
+describe("operation order", () => {
+  const sk = { id: "s1", kind: "sketch" as const, plane: { origin: [0, 0, 0] as [number, number, number], xDir: [1, 0, 0] as [number, number, number], normal: [0, 0, 1] as [number, number, number] }, entities: [] };
+  const ex = { ...defaultExtrude("s1"), id: "e1" };
+  const box = { ...defaultPrimitive("box", false), id: "b1" };
+  const doc = withFeatures(createDoc(), [box, sk, ex]);
+  it("lets free operations move", () => {
+    expect(moveProblem(doc, "b1", 1)).toBeNull();
+    expect(moveProblem(doc, "b1", 2)).toBeNull();
+  });
+  it("keeps an extrusion after its sketch", () => {
+    expect(moveProblem(doc, "e1", 1)).toMatch(/après son esquisse/);
+    expect(moveProblem(doc, "s1", 2)).toMatch(/après son esquisse/);
+  });
+  it("refuses out-of-range or no-op moves", () => {
+    expect(moveProblem(doc, "b1", 0)).not.toBeNull();
+    expect(moveProblem(doc, "b1", 3)).not.toBeNull();
+    expect(moveProblem(doc, "zz", 0)).not.toBeNull();
   });
 });

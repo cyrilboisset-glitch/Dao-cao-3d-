@@ -108,8 +108,8 @@ Principes qui garantissent la fiabilité :
 ## Évolutions prévues (architecture déjà en place)
 
 - Phase 2 — **fait : variables nommées** (menu → Variables ; bouton **ƒ** sur chaque réglage : `largeur`, `largeur/2+3`…).
-  À faire : solveur de contraintes (les cotes sont déjà des valeurs stockées), arbre
-  d'opérations éditable (déjà la base du document), filetages, coque, symétrie/répétitions, bibliothèque de pièces,
+  **Fait : arbre éditable** (Historique : renommer, monter/descendre, désactiver/réactiver, supprimer) et **masse estimée**
+  (densité saisie par vous : aucune valeur inventée). À faire : solveur de contraintes (les cotes sont déjà des valeurs stockées), filetages, coque, symétrie/répétitions, bibliothèque de pièces,
   import STL, 3MF/OBJ, volume/masse, fixations, charnières.
 - Phase 3 : assemblages, mises en plan 2D, STEP, SVG/DXF. Phase 4 : mode formation.
 

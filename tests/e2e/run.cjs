@@ -975,6 +975,55 @@ async function main() {
     vm = await mesh(p);
     check("rechargement : variables et liaisons conservées", vm && approx(size(vm)[0], 40, 1e-3) && (await p.evaluate(() => window.__app.doc.variables.length)) === 2, vm && size(vm).join());
 
+    // ---- editable tree
+    section("Arbre des opérations : renommer, déplacer, désactiver");
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    await click(p, "project-new");
+    await settle(p);
+    await click(p, "tool-shapes");
+    await click(p, "shape-box");
+    await settle(p);
+    await setParam(p, "p-w", 20); await setParam(p, "p-d", 20); await setParam(p, "p-h", 20);
+    await click(p, "edit-ok");
+    await settle(p);
+    await click(p, "tool-shapes");
+    await click(p, "shape-cylinder");
+    await settle(p);
+    await setParam(p, "p-r", 10);
+    await setParam(p, "p-h", 40);
+    await p.locator(`${T("mode")} button[data-value=union]`).click();
+    await click(p, "edit-ok");
+    await settle(p);
+    await click(p, "tool-history");
+    const volBoth = (await mesh(p)).volume;
+    const rows = p.locator(T("feature-item"));
+    check("deux opérations dans l'arbre", await rows.count() === 2);
+    await rows.nth(0).locator(T("feature-rename")).click();
+    await p.fill(T("feature-rename-input"), "Socle");
+    await p.keyboard.press("Enter");
+    await p.waitForTimeout(200);
+    check("renommer une opération", (await rows.nth(0).innerText()).includes("Socle"));
+    await rows.nth(1).locator(T("feature-up")).click();
+    await settle(p);
+    check("monter une opération change l'ordre", (await rows.nth(1).innerText()).includes("Socle"));
+    await rows.nth(0).locator(T("feature-toggle")).click();
+    await settle(p);
+    const volOff = (await mesh(p)).volume;
+    check("désactiver : la pièce perd cette opération", volOff < volBoth - 1, `${volOff} < ${volBoth}`);
+    check("désactiver : la ligne est marquée", await rows.nth(0).getAttribute("data-suppressed") === "1");
+    await rows.nth(0).locator(T("feature-toggle")).click();
+    await settle(p);
+    check("réactiver : volume retrouvé", approx((await mesh(p)).volume, volBoth, 1e-6));
+    await p.fill(T("density-input"), "1,24");
+    await p.locator(T("density-input")).blur();
+    await settle(p);
+    const mass = await p.locator(T("part-mass")).innerText();
+    check("masse = volume × densité saisie", mass.replace(/\s/g, "").includes(String(Math.round((volBoth / 1000) * 1.24 * 10) / 10).replace(".", ",")), mass);
+    await p.keyboard.press("Control+z");
+    await p.keyboard.press("Control+z");
+    await settle(p);
+
     // ---- robustness: refused operations and broken dependencies
     section("Robustesse : opérations refusées, dépendances cassées");
     await click(p, "menu-btn");

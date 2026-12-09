@@ -204,3 +204,9 @@ details.more summary { cursor: pointer; color: var(--mut); font-size: 13px; min-
 .var-row input { width: 100%; text-align: left; box-sizing: border-box; }
 .var-val { font-family: ui-monospace, monospace; font-size: 13px; color: var(--muted, #9db0d6); min-width: 52px; text-align: right; }
 .var-bad { color: #ff7b72; font-size: 12px; grid-column: 1 / -1; }
+
+/* editable tree */
+.feature-list li.off { opacity: .55; }
+.feature-list li.off .feature-main span { text-decoration: line-through; }
+.rename-input { flex: 1; min-width: 0; width: auto !important; text-align: left !important; }
+.density-input { width: 84px !important; min-height: 32px !important; }

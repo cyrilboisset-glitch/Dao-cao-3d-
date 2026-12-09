@@ -3,7 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { EngineClient } from "./engine/client";
 import type { ComputeResult, DocumentModel, EdgeRef, Feature, PlaneDef, PrimitiveShape, SketchEntity, Variable, Vec3 } from "./model/types";
 import {
-  applyBindings, variableProblem, variableValues, createDoc, defaultExtrude, defaultHole, defaultPrimitive, defaultRevolve, defaultSketch, featureLabel, getFeature,
+  applyBindings, moveProblem, variableProblem, variableValues, createDoc, defaultExtrude, defaultHole, defaultPrimitive, defaultRevolve, defaultSketch, featureLabel, getFeature,
   parseProject, planeFromFace, replaceFeature, serializeProject, usedSketches, withFeatures,
 } from "./model/doc";
 import { DEFAULT_FILAMENT_ID } from "./model/profiles";
@@ -92,7 +92,7 @@ export const DRAFT = { tolerance: 0.25, angularTolerance: 0.4 };
 export async function recompute(quality: "draft" | "fine" = "fine") {
   if (!state.engineReady) return;
   const my = ++seq;
-  const features = state.doc.features;
+  const features = state.doc.features.filter((f) => !f.suppressed);
   set({ computing: true });
   try {
     const q = quality === "fine" ? FINE : DRAFT;
@@ -241,6 +241,7 @@ export function editFeature(id: string) {
   if (state.edit || state.sketch) return;
   const f = getFeature(state.doc, id);
   if (!f) return;
+  if (f.suppressed) return toast("Cette opération est désactivée : réactivez-la (œil) pour la modifier.", "info");
   if (f.kind === "sketch") return openSketch(f.plane, f.id);
   beginEdit(state.doc, id, false, state.doc);
 }
@@ -567,4 +568,46 @@ export function bindParam(featureId: string, key: string, expr: string | null): 
   if (state.edit) updateFeature(nf);
   else commit(applyBindings(replaceFeature(state.doc, nf)));
   return null;
+}
+
+// ------------------------------------------------------------ operation tree --
+
+export function renameFeature(id: string, name: string) {
+  const f = getFeature(state.doc, id);
+  if (!f || state.edit || state.sketch) return;
+  const n = name.trim().slice(0, 60);
+  if ((f.name ?? "") === n) return;
+  commit(replaceFeature(state.doc, { ...f, name: n || undefined } as Feature));
+}
+
+/** Moves an operation one step up (-1) or down (+1). */
+export function moveFeature(id: string, dir: -1 | 1) {
+  if (state.edit || state.sketch) return;
+  const from = state.doc.features.findIndex((f) => f.id === id);
+  const to = from + dir;
+  const problem = moveProblem(state.doc, id, to);
+  if (problem) return toast(problem, "error");
+  const features = state.doc.features.slice();
+  const [f] = features.splice(from, 1);
+  features.splice(to, 0, f);
+  commit(withFeatures(state.doc, features));
+}
+
+/** Disables / enables an operation without deleting it. Disabling a sketch also disables what is built on it. */
+export function toggleSuppressed(id: string) {
+  if (state.edit || state.sketch) return;
+  const f = getFeature(state.doc, id);
+  if (!f) return;
+  const on = !f.suppressed;
+  const features = state.doc.features.map((x) => {
+    const dependent = f.kind === "sketch" && (x.kind === "extrude" || x.kind === "revolve") && x.sketch === id;
+    return x.id === id || dependent ? ({ ...x, suppressed: on || undefined } as Feature) : x;
+  });
+  commit(withFeatures(state.doc, features));
+}
+
+export function setDensity(density: number | undefined) {
+  const { density: _old, ...rest } = state.doc.settings;
+  void _old;
+  commit({ ...state.doc, settings: density && density > 0 ? { ...rest, density } : rest, updatedAt: Date.now() });
 }
