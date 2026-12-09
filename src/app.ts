@@ -1,7 +1,7 @@
 // Application state and actions. The UI reads `state` (via useApp) and calls the actions.
 import { useEffect, useState } from "preact/hooks";
 import { EngineClient } from "./engine/client";
-import type { ComputeResult, DocumentModel, EdgeRef, Feature, PlaneDef, PrimitiveShape, SketchEntity, Variable, Vec3 } from "./model/types";
+import type { ComputeResult, DocumentModel, EdgeRef, FaceRef, Feature, PlaneDef, PrimitiveShape, ShellFeature, SketchEntity, Variable, Vec3 } from "./model/types";
 import {
   applyBindings, defaultPattern, PATTERN_SOURCES, moveProblem, variableProblem, variableValues, createDoc, defaultExtrude, defaultHole, defaultPrimitive, defaultRevolve, defaultSketch, featureLabel, getFeature,
   parseProject, planeFromFace, replaceFeature, serializeProject, usedSketches, withFeatures,
@@ -234,6 +234,42 @@ export function startExtrude(sketchId: string, mode: "union" | "cut" = state.res
   if (state.edit || state.sketch) return;
   addAndEdit(defaultExtrude(sketchId, mode));
 }
+/** Geometric reference of a planar face of the current mesh: centroid of its triangles' corners and outward normal. */
+export function faceRefOf(mesh: NonNullable<ComputeResult["mesh"]>, i: number): FaceRef | null {
+  const f = mesh.faces[i];
+  if (!f?.normal) return null;
+  let x = 0, y = 0, z = 0, n = 0;
+  for (let t = f.triStart; t < f.triStart + f.triCount; t++) {
+    for (let k = 0; k < 3; k++) {
+      const v = mesh.indices[3 * t + k] * 3;
+      x += mesh.vertices[v]; y += mesh.vertices[v + 1]; z += mesh.vertices[v + 2]; n++;
+    }
+  }
+  if (!n) return null;
+  const r = (v: number) => Math.round(v * 1e4) / 1e4;
+  return { point: [r(x / n), r(y / n), r(z / n)], normal: f.normal };
+}
+
+/** The largest planar face facing the opposite way (parallel), if any. */
+export function oppositeFaceRef(mesh: NonNullable<ComputeResult["mesh"]>, ref: FaceRef): FaceRef | null {
+  let best = -1;
+  mesh.faces.forEach((f, i) => {
+    if (!f.normal) return;
+    const d = f.normal[0] * ref.normal[0] + f.normal[1] * ref.normal[1] + f.normal[2] * ref.normal[2];
+    if (d < -0.999 && (best < 0 || f.triCount > mesh.faces[best].triCount)) best = i;
+  });
+  return best < 0 ? null : faceRefOf(mesh, best);
+}
+
+export function startShell(faceIndex: number) {
+  if (state.edit || state.sketch) return;
+  const mesh = state.result?.mesh;
+  const ref = mesh ? faceRefOf(mesh, faceIndex) : null;
+  if (!mesh || !ref) return toast("Choisissez une face plane à ouvrir pour créer une coque.", "error");
+  const feat: ShellFeature = { id: newId("f"), kind: "shell", faces: [ref], t: 2 };
+  addAndEdit(feat);
+}
+
 export function startPattern(sourceId: string, type: "linear" | "circular" | "mirror" = "linear") {
   if (state.edit || state.sketch) return;
   const src = getFeature(state.doc, sourceId);

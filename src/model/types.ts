@@ -123,6 +123,19 @@ export interface ChamferFeature extends FeatureBase {
   d: number;
 }
 
+/** A planar face identified by geometry (a point on it and its outward normal), never by index. */
+export interface FaceRef {
+  point: Vec3;
+  normal: Vec3;
+}
+
+/** Hollows the part inwards, leaving the walls `t` thick and the listed faces open. */
+export interface ShellFeature extends FeatureBase {
+  kind: "shell";
+  faces: FaceRef[];
+  t: number;
+}
+
 /** Repeats or mirrors another operation (a hole, a shape, an extrusion or a revolution) with the same Add/Remove mode. */
 export interface PatternFeature extends FeatureBase {
   kind: "pattern";
@@ -150,7 +163,8 @@ export type Feature =
   | HoleFeature
   | FilletFeature
   | ChamferFeature
-  | PatternFeature;
+  | PatternFeature
+  | ShellFeature;
 
 export type FeatureKind = Feature["kind"];
 

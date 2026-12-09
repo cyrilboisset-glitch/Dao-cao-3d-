@@ -1,10 +1,10 @@
 // Feature editors: one panel per operation, with live preview, numeric entry and OK / Cancel.
 import { useMemo, useRef } from "preact/hooks";
 import {
-  cancelEdit, commitEdit, currentEditStatus, deleteFeature, state, updateFeature, useApp,
+  cancelEdit, commitEdit, currentEditStatus, deleteFeature, oppositeFaceRef, state, updateFeature, useApp,
 } from "../app";
 import type {
-  BoolMode, ChamferFeature, PatternFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, PrimitiveFeature, RevolveFeature, Vec3,
+  BoolMode, ChamferFeature, PatternFeature, ShellFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, PrimitiveFeature, RevolveFeature, Vec3,
 } from "../model/types";
 import { MODE_LABEL, SHAPE_LABEL, featureLabel, planeFromFace } from "../model/doc";
 import { Btn, ParamField, Segmented, Toggle } from "./components";
@@ -42,6 +42,7 @@ export function EditPanel() {
         {f.kind === "fillet" && <FilletForm f={f} upd={upd} minLen={minEdgeLen(f.edges, mesh)} />}
         {f.kind === "chamfer" && <ChamferForm f={f} upd={upd} minLen={minEdgeLen(f.edges, mesh)} />}
         {f.kind === "pattern" && <PatternForm f={f} upd={upd} />}
+        {f.kind === "shell" && <ShellForm f={f} upd={upd} />}
       </div>
       {status && !status.ok && (
         <div class="alert error" role="alert" data-testid="edit-error"><IWarn size={18} />{status.message}</div>
@@ -63,6 +64,7 @@ function titleOf(f: Feature): string {
     case "hole": return "Trou";
     case "fillet": return "Congé";
     case "chamfer": return "Chanfrein";
+    case "shell": return "Coque";
     case "pattern": return f.type === "mirror" ? "Symétrie" : "Répétition";
     default: return "Esquisse";
   }
@@ -257,6 +259,22 @@ function PatternForm({ f, upd }: { f: PatternFeature; upd: Upd }) {
             onLive={(v) => upd({ ...f, offset: v }, true)} onCommit={(v) => upd({ ...f, offset: v })} />
         </>
       )}
+    </>
+  );
+}
+
+// ----------------------------------------------------------------------- shell --
+
+function ShellForm({ f, upd }: { f: ShellFeature; upd: Upd }) {
+  const mesh = state.result?.mesh;
+  const opposite = mesh && f.faces[0] ? oppositeFaceRef(mesh, f.faces[0]) : null;
+  const both = f.faces.length > 1;
+  return (
+    <>
+      <div class="hint">{f.faces.length} face{f.faces.length > 1 ? "s" : ""} ouverte{f.faces.length > 1 ? "s" : ""} : la pièce est évidée vers l'intérieur.</div>
+      <ParamField label="Épaisseur des parois" value={f.t} min={0.4} max={10} step={0.1} unit="mm" testId="p-shell-t" bind={{ id: f.id, key: "t" }}
+        onLive={(t) => upd({ ...f, t }, true)} onCommit={(t) => upd({ ...f, t })} />
+      <Toggle label="Ouvrir aussi la face opposée" on={both} onChange={(on) => upd({ ...f, faces: on && opposite ? [f.faces[0], opposite] : [f.faces[0]] })} testId="shell-both" disabled={!opposite && !both} />
     </>
   );
 }

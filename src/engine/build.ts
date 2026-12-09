@@ -1,11 +1,11 @@
 // Builds OpenCascade shapes from features (via Replicad). Runs in the worker and in Node tests.
 import {
   Plane, draw, drawCircle, drawEllipse, makeCylinder, makeBaseBox, makeSphere, measureVolume,
-  type Drawing, type Edge, type Shape3D,
+  type Drawing, type Edge, type Face, type Shape3D,
 } from "replicad";
 import type {
   BoolMode, EdgeRef, ExtrudeFeature, FilletFeature, ChamferFeature, HoleFeature, PlaneDef,
-  PatternFeature, PrimitiveFeature, RevolveFeature, SketchFeature, Vec3,
+  FaceRef, PatternFeature, PrimitiveFeature, ShellFeature, RevolveFeature, SketchFeature, Vec3,
 } from "../model/types";
 import { analyzeProfile, orderProfile, type Loop } from "../sketch/profile";
 import { same } from "../sketch/geometry";
@@ -252,4 +252,46 @@ export function patternMoves(f: PatternFeature): ((tool: Shape3D) => Shape3D)[] 
     for (let i = 1; i < count; i++) moves.push((t) => t.rotate(per * i, f.center, f.axis));
   }
   return moves;
+}
+
+// ----------------------------------------------------------------- shell ----
+
+/** Finds the planar faces matching stored (point, normal) references. */
+export function findFaces(shape: Shape3D, refs: FaceRef[]): Face[] {
+  const all = shape.faces;
+  const sig = all.map((f) => ({ f, n: v3(f.normalAt()), c: v3(f.center) }));
+  const found: Face[] = [];
+  for (const r of refs) {
+    const n = norm3(r.normal);
+    let best: Face | null = null;
+    let bestD = Infinity;
+    for (const s of sig) {
+      if (s.n[0] * n[0] + s.n[1] * n[1] + s.n[2] * n[2] < 0.999) continue;
+      const off = Math.abs((s.c[0] - r.point[0]) * n[0] + (s.c[1] - r.point[1]) * n[1] + (s.c[2] - r.point[2]) * n[2]);
+      if (off > 1e-2) continue;
+      const d = Math.hypot(s.c[0] - r.point[0], s.c[1] - r.point[1], s.c[2] - r.point[2]);
+      if (d < bestD) { bestD = d; best = s.f; }
+    }
+    if (!best) throw new FeatureError("Une face à ouvrir n'existe plus (la pièce a changé en amont). Refaites la sélection.");
+    if (!found.includes(best)) found.push(best);
+  }
+  return found;
+}
+
+export function buildShell(shape: Shape3D, f: ShellFeature): Shape3D {
+  if (!f.faces.length) throw new FeatureError("Choisissez au moins une face à ouvrir.");
+  const t = need(f.t, "L'épaisseur");
+  const faces = findFaces(shape, f.faces);
+  // necessary condition per axis: walls on both sides need dim > 2t, a side left open only needs dim > t
+  const bb = shape.boundingBox.bounds;
+  for (let k = 0; k < 3; k++) {
+    const open = f.faces.some((r) => Math.abs(norm3(r.normal)[k]) > 0.99);
+    const dim = bb[1][k] - bb[0][k];
+    if (dim <= (open ? 1 : 2) * t + 1e-9) throw new FeatureError("Épaisseur trop grande pour cette pièce : réduisez-la.");
+  }
+  try {
+    return shape.shell(t, (fc) => fc.inList(faces));
+  } catch {
+    throw new FeatureError("Épaisseur trop grande pour cette pièce : réduisez-la.");
+  }
 }

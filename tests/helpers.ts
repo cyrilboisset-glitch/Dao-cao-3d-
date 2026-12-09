@@ -54,3 +54,5 @@ export const near = (a: number, b: number, rel = 1e-3, abs = 1e-3) => Math.abs(a
 import { defaultPattern } from "../src/model/doc";
 import type { PatternFeature } from "../src/model/types";
 export const pattern = (source: Feature, o: Partial<PatternFeature> = {}): PatternFeature => ({ ...defaultPattern(source.id), ...o });
+import type { ShellFeature, FaceRef } from "../src/model/types";
+export const shell = (faces: FaceRef[], t: number): ShellFeature => ({ id: id(), kind: "shell", faces, t });

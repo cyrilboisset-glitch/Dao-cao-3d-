@@ -127,6 +127,7 @@ export function featureLabel(f: Feature, doc?: DocumentModel): string {
     case "hole": return f.type === "cbore" ? "Trou lamé" : f.type === "csink" ? "Trou fraisé" : "Trou";
     case "fillet": return `Congé R${fmt(f.r)}`;
     case "chamfer": return `Chanfrein ${fmt(f.d)}`;
+    case "shell": return `Coque ${fmt(f.t)}`;
     case "pattern": return f.type === "mirror" ? "Symétrie" : f.type === "circular" ? `Répétition circulaire ×${f.count}` : `Répétition linéaire ×${f.count}`;
   }
   void doc;
@@ -155,7 +156,7 @@ export function serializeProject(doc: DocumentModel): string {
 }
 
 const isVec = (v: unknown, n: number): boolean => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x));
-const KINDS = new Set(["primitive", "sketch", "extrude", "revolve", "hole", "fillet", "chamfer", "pattern"]);
+const KINDS = new Set(["primitive", "sketch", "extrude", "revolve", "hole", "fillet", "chamfer", "pattern", "shell"]);
 
 /** Parses and validates an imported project. Throws a French message on any problem. */
 export function parseProject(text: string): DocumentModel {
@@ -179,6 +180,7 @@ export function parseProject(text: string): DocumentModel {
       throw new Error("Une esquisse du projet est endommagée.");
     }
     if (f.kind === "primitive" && (!isVec(f.pos, 3) || typeof f.p !== "object")) throw new Error("Une forme du projet est endommagée.");
+    if (f.kind === "shell" && (!Array.isArray(f.faces) || !f.faces.every((r) => isVec(r.point, 3) && isVec(r.normal, 3)))) throw new Error("Une coque du projet est endommagée.");
     if (f.kind === "hole" && (!isVec(f.point, 3) || !isVec(f.normal, 3))) throw new Error("Un trou du projet est endommagé.");
     if ((f.kind === "fillet" || f.kind === "chamfer") && (!Array.isArray(f.edges) || !f.edges.every((e) => isVec(e.mid, 3) && Number.isFinite(e.len)))) {
       throw new Error("Une opération du projet est endommagée.");
@@ -227,6 +229,7 @@ export const PARAMS: Record<string, { get: (f: Feature) => number | undefined; s
   r: { get: (f) => (f.kind === "fillet" ? f.r : undefined), set: (f, v) => (f.kind === "fillet" ? { ...f, r: v } : f) },
   d: { get: (f) => (f.kind === "chamfer" ? f.d : undefined), set: (f, v) => (f.kind === "chamfer" ? { ...f, d: v } : f) },
 };
+PARAMS.t = { get: (f) => (f.kind === "shell" ? f.t : undefined), set: (f, v) => (f.kind === "shell" ? { ...f, t: v } : f) };
 for (const k of ["w", "d", "h"] as const) {
   PARAMS[`p.${k}`] = {
     get: (f) => (f.kind === "primitive" ? f.p[k] : undefined),

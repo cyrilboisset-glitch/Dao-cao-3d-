@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
-  clearSelection, fitView, requestView, set, setSelection, startChamfer, startFillet, startHole, openSketch, state, toast,
+  clearSelection, fitView, requestView, set, setSelection, startChamfer, startFillet, startHole, startShell, openSketch, state, toast,
   useApp, type MeasureState,
 } from "../app";
 import { Viewer, type PickResult, type SketchLines, type SnapResult } from "./viewer";
@@ -154,6 +154,7 @@ export function ViewerPane() {
           {faceInfo?.type === "PLANE" && !sel.edges.length && (
             <>
               <button role="menuitem" onClick={() => startHole(sel.faces[0], state.tapPoint)} data-testid="act-hole"><IHole />Trou</button>
+              <button role="menuitem" onClick={() => startShell(sel.faces[0])} data-testid="act-shell"><IChamfer />Coque</button>
               <button role="menuitem" onClick={() => {
                 if (!faceInfo.normal || !state.tapPoint) return;
                 openSketch(sketchPlaneForFace(mesh!, sel.faces[0], state.tapPoint));

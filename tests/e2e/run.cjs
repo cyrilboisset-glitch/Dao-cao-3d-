@@ -1090,6 +1090,36 @@ async function main() {
     await settle(p);
     check("supprimer l'opération source supprime sa répétition", await p.locator(T("feature-item")).count() === 1);
 
+    // ---- shell
+    section("Coque");
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    await click(p, "project-new");
+    await settle(p);
+    await click(p, "tool-shapes");
+    await click(p, "shape-box");
+    await settle(p);
+    await setParam(p, "p-w", 40); await setParam(p, "p-d", 30); await setParam(p, "p-h", 20);
+    await click(p, "edit-ok");
+    await settle(p);
+    const topPt = await screenOf(p, [5, 5, 20]);
+    await p.mouse.click(topPt.x, topPt.y);
+    await p.waitForTimeout(250);
+    await click(p, "act-shell");
+    await settle(p);
+    await setParam(p, "p-shell-t", 2);
+    let shm = await mesh(p);
+    check("coque : face du dessus ouverte, parois de 2 mm (volume exact)", shm && approx(shm.volume, 40 * 30 * 20 - 36 * 26 * 18, 1e-3) && shm.watertight, shm && String(shm.volume));
+    await p.locator(`${T("shell-both")} input`).evaluate((el) => el.click());
+    await settle(p);
+    shm = await mesh(p);
+    check("coque : face opposée ouverte aussi", shm && approx(shm.volume, 40 * 30 * 20 - 36 * 26 * 20, 1e-3), shm && String(shm.volume));
+    await setParam(p, "p-shell-t", 16);
+    check("épaisseur trop grande : message et Valider désactivé", await p.locator(T("edit-error")).count() === 1 && await p.locator(T("edit-ok")).isDisabled());
+    await setParam(p, "p-shell-t", 2);
+    await click(p, "edit-ok");
+    await settle(p);
+
     // ---- robustness: refused operations and broken dependencies
     section("Robustesse : opérations refusées, dépendances cassées");
     await click(p, "menu-btn");

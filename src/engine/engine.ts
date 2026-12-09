@@ -4,7 +4,7 @@ import { measureVolume, type Shape3D } from "replicad";
 import type { BoolMode, ComputeResult, DocumentModel, Feature, FeatureStatus, SketchFeature } from "../model/types";
 import { PATTERN_SOURCES } from "../model/doc";
 import {
-  FeatureError, patternMoves, buildChamfer, buildExtrude, buildFillet, buildHole, buildPrimitive, buildRevolve, combine,
+  FeatureError, patternMoves, buildShell, buildChamfer, buildExtrude, buildFillet, buildHole, buildPrimitive, buildRevolve, combine,
 } from "./build";
 import { isWatertightShape, meshShape, toBinaryStl, type MeshOptions } from "./mesh";
 import { to3mf, toObj } from "./formats";
@@ -130,6 +130,9 @@ export class Engine {
       case "chamfer":
         if (!prev) throw new FeatureError("Il faut un volume pour chanfreiner une arête.");
         return { shape: buildChamfer(prev, f), owned: true };
+      case "shell":
+        if (!prev) throw new FeatureError("Il faut un volume pour créer une coque.");
+        return { shape: buildShell(prev, f), owned: true };
     }
   }
 
