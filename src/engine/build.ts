@@ -7,7 +7,7 @@ import type {
   BoolMode, EdgeRef, ExtrudeFeature, FilletFeature, ChamferFeature, HoleFeature, PlaneDef,
   FaceRef, PatternFeature, PrimitiveFeature, ShellFeature, ThreadFeature, RevolveFeature, SketchFeature, Vec3,
 } from "../model/types";
-import { METRIC_COARSE_PITCH } from "../model/profiles";
+import { THREAD_PROFILES, threadDepth, threadSpec, type ThreadProfile } from "../model/threads";
 import { isWatertightShape } from "./mesh";
 import { analyzeProfile, orderProfile, type Loop } from "../sketch/profile";
 import { same } from "../sketch/geometry";
@@ -79,10 +79,22 @@ function helicalSolid(profile: [number, number][], helixR: number, pitch: number
 export const externalMinorRadius = (R: number, pitch: number) => R - 0.61343 * pitch;
 
 /** Helical groove of an external thread along +Z (z = 0 … length), cut from a rod of outer radius R. */
-export function buildThreadGroove(R: number, pitch: number, length: number, phase = 0): Shape3D {
-  const h = 0.61343 * pitch;
+export function buildThreadGroove(R: number, pitch: number, length: number, phase = 0, profile: ThreadProfile = "iso"): Shape3D {
+  const h = threadDepth(profile, pitch);
   const rMin = R - h;
   if (rMin < 0.3) throw new FeatureError("Le pas est trop grand pour ce diamètre.");
+  if (profile !== "iso") {
+    // Wide profile: the groove is the gap between two teeth. Its half width at the crest line is (P − crest)/2 and it narrows
+    // towards the root by the flank angle. It starts 0.1 P outside the rod, like the ISO groove.
+    const shape = THREAD_PROFILES[profile];
+    const t = Math.tan((shape.half * Math.PI) / 180);
+    const e = 0.1 * pitch;
+    const hwR = (pitch - shape.crest * pitch) / 2;
+    const hwRoot = Math.max(hwR - h * t, 0.03 * pitch);
+    const hwOut = Math.min(hwR + e * t, 0.45 * pitch);
+    const g = helicalSolid([[rMin, -hwRoot], [R + e, -hwOut], [R + e, hwOut], [rMin, hwRoot]], rMin, pitch, length);
+    return phase ? g.rotate(phase, [0, 0, 0], [0, 0, 1]) : g;
+  }
   // ISO-like profile: 30° flanks. The groove is about 0.8 P wide at the crest and narrow at the root. Two neighbouring turns
   // never come closer than 0.1 P: nearly touching helical faces make the boolean operations unreliable.
   const e = 0.1 * pitch; // the tool starts outside the rod, so no vertex lies on its surface
@@ -122,7 +134,7 @@ export function buildThread(f: ThreadFeature, phase = 0): Shape3D {
   const dir = norm3(f.dir);
   const margin = f.offset <= 1e-9 ? 1 : 0; // a thread that starts at the end of the rod begins 1 mm outside it
   const start: Vec3 = [f.point[0] + dir[0] * (f.offset - margin), f.point[1] + dir[1] * (f.offset - margin), f.point[2] + dir[2] * (f.offset - margin)];
-  let g = buildThreadGroove(R, pitch, len + margin, phase);
+  let g = buildThreadGroove(R, pitch, len + margin, phase, f.profile ?? "iso");
   if (f.left) g = g.mirror("XZ", [0, 0, 0]); // mirrored helix = left-handed thread
   return orient(g, dir, start);
 }
@@ -130,7 +142,7 @@ export function buildThread(f: ThreadFeature, phase = 0): Shape3D {
 /** Cuts the external thread of a thread feature into `prev`. */
 export function cutThread(prev: Shape3D, f: ThreadFeature): Shape3D {
   const R = need(f.r, "Le rayon"), pitch = need(f.pitch, "Le pas"), len = need(f.length, "La longueur filetée");
-  const band = Math.PI * (R * R - (R - 0.61343 * pitch) ** 2) * len;
+  const band = Math.PI * (R * R - (R - threadDepth(f.profile, pitch)) ** 2) * len;
   return withThreadPhases(prev, (phase) => buildThread(f, phase), (removed) => removed > 0.08 * band && removed < band);
 }
 
@@ -153,9 +165,20 @@ export function buildScrew(R: number, pitch: number, length: number): Shape3D {
 }
 
 /** Thread groove of a tapped hole along +Z: cut it after the plain bore (radius r) to open the thread out to the nominal radius R. */
-export function buildTapGroove(r: number, R: number, pitch: number, depth: number, phase = 0): Shape3D {
+export function buildTapGroove(r: number, R: number, pitch: number, depth: number, phase = 0, profile: ThreadProfile = "iso"): Shape3D {
   const hd = R - r;
   if (hd <= 0.01) throw new FeatureError("Le diamètre du trou est trop proche du diamètre nominal pour tailler un filet.");
+  if (profile !== "iso") {
+    // The groove cut into the nut is the screw's tooth: crest flat at the nominal radius, widening towards the bore.
+    const shape = THREAD_PROFILES[profile];
+    const t = Math.tan((shape.half * Math.PI) / 180);
+    const d = Math.max(0.75 * hd, 0.2 * pitch);
+    const r1 = r + 0.25 * hd;
+    const w0 = (shape.crest * pitch) / 2;
+    const wb = Math.min(w0 + (R - r1) * t, 0.4 * pitch);
+    const g = helicalSolid([[r - d, -wb], [r1, -wb], [R, -w0], [R, w0], [r1, wb], [r - d, wb]], r - d, pitch, depth);
+    return phase ? g.rotate(phase, [0, 0, 0], [0, 0, 1]) : g;
+  }
   const d = Math.max(0.75 * hd, 0.2 * pitch); // the groove reaches well inside the bore
   const w = (dep: number) => Math.min(pitch / 8 + dep * TAN30, 0.4 * pitch); // internal root flat P/4, turns stay 0.2 P apart
   const r1 = r + 0.25 * hd; // no vertex exactly on the bore surface
@@ -166,16 +189,17 @@ export function buildTapGroove(r: number, R: number, pitch: number, depth: numbe
 
 /** Cuts the helical thread of a tapped hole (feature `f`) into `prev`, which already has the plain bore. */
 export function cutHoleThread(prev: Shape3D, f: HoleFeature): Shape3D {
-  const pitch = METRIC_COARSE_PITCH[f.thread?.size ?? ""];
-  if (pitch === undefined) throw new FeatureError("Taille de vis inconnue pour le filetage.");
+  const spec = threadSpec(f.thread?.size);
+  if (!spec) throw new FeatureError("Taille de vis inconnue pour le filetage.");
+  const pitch = spec.pitch;
   if (f.depth === null) throw new FeatureError("Un filetage hélicoïdal demande une profondeur (pas « à travers »).");
-  const r = need(f.dia, "Le diamètre") / 2, R = Number(f.thread!.size.slice(1)) / 2, depth = f.depth;
+  const r = need(f.dia, "Le diamètre") / 2, R = spec.D / 2, depth = f.depth;
   const into = norm3([-f.normal[0], -f.normal[1], -f.normal[2]]);
   const out = [-into[0], -into[1], -into[2]];
   const margin = 1;
   const start: Vec3 = [f.point[0] + out[0] * margin, f.point[1] + out[1] * margin, f.point[2] + out[2] * margin];
   const band = Math.PI * (R * R - r * r) * depth;
-  return withThreadPhases(prev, (phase) => orient(buildTapGroove(r, R, pitch, depth + margin, phase), into, start), (removed) => removed > 0.08 * band && removed < band);
+  return withThreadPhases(prev, (phase) => orient(buildTapGroove(r, R, pitch, depth + margin, phase, spec.profile), into, start), (removed) => removed > 0.08 * band && removed < band);
 }
 
 export function buildPrimitive(f: PrimitiveFeature): Shape3D {

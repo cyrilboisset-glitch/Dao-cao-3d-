@@ -1,3 +1,4 @@
+import { threadSpec } from "./threads";
 // Printer and filament profiles. Clearances (threads, hinges, slides, detents) are
 // PARAMETERS PER FILAMENT and are never hard-coded: phase 2 fills them in, starting from
 // cautious values to be corrected with a printed calibration part. Phase 1 uses no clearance,
@@ -63,19 +64,10 @@ export const DEFAULT_PRINTER_ID = "elegoo-cc2";
  * Clearances are NOT invented: they are typed per filament by the user (settings) and default to 0.
  */
 export function screwHoleDiameter(size: string, kind: "pass" | "tap", clearance = 0): number | null {
-  const pitch = METRIC_COARSE_PITCH[size];
-  if (pitch === undefined) return null;
-  const nominal = Number(size.slice(1));
-  const d = kind === "tap" ? nominal - pitch : nominal;
+  const spec = threadSpec(size);
+  if (!spec) return null;
+  const d = kind === "tap" ? spec.D - spec.pitch : spec.D;
   return Math.round((d + clearance) * 1000) / 1000;
 }
 
-export const METRIC_COARSE_PITCH: Record<string, number> = {
-  M3: 0.5,
-  M4: 0.7,
-  M5: 0.8,
-  M6: 1.0,
-  M8: 1.25,
-  M10: 1.5,
-  M12: 1.75,
-};
+export { METRIC_COARSE_PITCH } from "./threads";

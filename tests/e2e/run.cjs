@@ -1477,6 +1477,14 @@ endsolid c`);
       const minor = 5 - 0.61343 * 1.5;
       check("filet : pas M10 reconnu (1,5 mm)", await p.evaluate(() => { const f = window.__app.doc.features.find((x) => x.kind === "thread"); return !!f && Math.abs(f.pitch - 1.5) < 1e-9; }));
       check("filet : volume entre l'âme et la tige lisse, étanche", th && th.watertight && th.volume < Math.PI * 5 * 5 * 12 - 1 && th.volume > Math.PI * minor * minor * 12, th && th.volume);
+      // wide profiles: the chips of the standard sizes of this diameter and the profile selector
+      check("filet : tailles normalisées M10 et Tr10×2 proposées, profils au choix",
+        await p.locator(T("thread-spec-M10")).count() === 1 && await p.locator(T("thread-spec-Tr10x2")).count() === 1 && await p.locator(T("thread-profile")).count() === 1);
+      await click(p, "thread-spec-Tr10x2");
+      await p.waitForFunction(() => !window.__app.computing, null, { timeout: 120000 });
+      const tw = await mesh(p);
+      check("filet trapézoïdal Tr10×2 : pas 2, profil trapèze, pièce valide",
+        await p.evaluate(() => { const f = window.__app.doc.features.find((x) => x.kind === "thread"); return !!f && f.pitch === 2 && f.profile === "trap"; }) && tw && tw.watertight && tw.volume < Math.PI * 25 * 12 - 1, tw && tw.volume);
       await click(p, "edit-ok");
       await settle(p);
     }

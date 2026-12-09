@@ -201,6 +201,8 @@ export interface ThreadFeature extends FeatureBase {
   /** Full length of the rod (to restart the thread from its other end). */
   rodLen: number;
   left?: boolean;
+  /** Flank shape; undefined = ISO 60°. */
+  profile?: "iso" | "trap" | "acme" | "square";
 }
 
 export type Feature =

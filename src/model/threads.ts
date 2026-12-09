@@ -1,0 +1,77 @@
+/** ISO metric coarse pitches (mm), ISO 261. */
+export const METRIC_COARSE_PITCH: Record<string, number> = {
+  M3: 0.5,
+  M4: 0.7,
+  M5: 0.8,
+  M6: 1.0,
+  M8: 1.25,
+  M10: 1.5,
+  M12: 1.75,
+};
+
+/** Thread flank shapes. "iso" is the 60° metric/unified profile (existing code); the others are wide profiles that print well. */
+export type ThreadProfile = "iso" | "trap" | "acme" | "square";
+
+export interface ProfileShape {
+  label: string;
+  /** Thread depth as a multiple of the pitch. */
+  depth: number;
+  /** Half flank angle (degrees) and crest flat width (× pitch) of the screw tooth. */
+  half: number;
+  crest: number;
+}
+
+/**
+ * Basic profiles, without any clearance (clearances are yours to set):
+ * - iso: ISO 68 / ISO 262, 60°, depth 0.61343 P (external, as already used).
+ * - trap: ISO 2904 trapezoidal Tr, 30° included, depth H1 = 0.5 P, crest flat 0.366 P.
+ * - acme: ACME, 29° included, depth 0.5 P, crest flat 0.3707 P.
+ * - square: flanks perpendicular to the axis, depth 0.5 P, crest = gap = 0.5 P.
+ */
+export const THREAD_PROFILES: Record<ThreadProfile, ProfileShape> = {
+  iso: { label: "ISO 60°", depth: 0.61343, half: 30, crest: 0.125 },
+  trap: { label: "Trapèze 30° (Tr)", depth: 0.5, half: 15, crest: 0.366 },
+  acme: { label: "ACME 29°", depth: 0.5, half: 14.5, crest: 0.3707 },
+  square: { label: "Carré", depth: 0.5, half: 0, crest: 0.5 },
+};
+
+export interface ThreadSpec {
+  id: string;
+  label: string;
+  /** Nominal (major) diameter and pitch, mm. */
+  D: number;
+  pitch: number;
+  profile: ThreadProfile;
+  note?: string;
+}
+
+const INCH = 25.4; // exact by definition
+const round4 = (x: number) => Math.round(x * 10000) / 10000;
+const unc = (name: string, frac: number, tpi: number, note?: string): ThreadSpec =>
+  ({ id: name, label: name + " UNC", D: round4(frac * INCH), pitch: round4(INCH / tpi), profile: "iso", note });
+
+/**
+ * Standard threads. Metric coarse pitches are ISO 261; unified coarse UNC diameters and pitches follow from the inch
+ * definition (D = fraction × 25.4 mm, P = 25.4 / threads per inch); trapezoidal Tr sizes are the coarse series of ISO 2904.
+ */
+export const THREAD_SPECS: ThreadSpec[] = [
+  ...Object.entries(METRIC_COARSE_PITCH).map(([size, pitch]): ThreadSpec => ({ id: size, label: size, D: Number(size.slice(1)), pitch, profile: "iso" })),
+  unc("1/4-20", 0.25, 20, "Pas photo (« Kodak ») : fixation d'appareil photo sur trépied"),
+  unc("3/8-16", 0.375, 16, "Gros trépied et têtes de trépied"),
+  unc("1/2-13", 0.5, 13),
+  unc("5/8-11", 0.625, 11),
+  unc("3/4-10", 0.75, 10),
+  { id: "Tr10x2", label: "Tr10×2", D: 10, pitch: 2, profile: "trap" },
+  { id: "Tr12x3", label: "Tr12×3", D: 12, pitch: 3, profile: "trap" },
+  { id: "Tr16x4", label: "Tr16×4", D: 16, pitch: 4, profile: "trap" },
+  { id: "Tr20x4", label: "Tr20×4", D: 20, pitch: 4, profile: "trap" },
+  { id: "Tr24x5", label: "Tr24×5", D: 24, pitch: 5, profile: "trap" },
+];
+
+export const threadSpec = (id: string | undefined): ThreadSpec | undefined => THREAD_SPECS.find((s) => s.id === id);
+
+/** Standards whose nominal diameter matches `D` (mm), metric coarse first. */
+export const specsForDiameter = (D: number): ThreadSpec[] => THREAD_SPECS.filter((s) => Math.abs(s.D - D) < 0.06);
+
+/** Depth of the thread for a profile and pitch. */
+export const threadDepth = (profile: ThreadProfile | undefined, pitch: number) => THREAD_PROFILES[profile ?? "iso"].depth * pitch;

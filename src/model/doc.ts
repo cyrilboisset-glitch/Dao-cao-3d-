@@ -1,3 +1,4 @@
+import { THREAD_PROFILES } from "./threads";
 // Document helpers: creation, defaults, labels, validation of imported projects.
 import type { PatternFeature, Variable,
   DocumentModel, ExtrudeFeature, Feature, HoleFeature, PlaneDef, PrimitiveFeature, PrimitiveShape,
@@ -131,7 +132,7 @@ export function featureLabel(f: Feature, doc?: DocumentModel): string {
     case "fillet": return `Congé R${fmt(f.r)}`;
     case "chamfer": return f.d2 !== undefined && f.d2 !== f.d ? `Chanfrein ${fmt(f.d)} × ${fmt(f.d2)}` : `Chanfrein ${fmt(f.d)}`;
     case "shell": return `Coque ${fmt(f.t)}`;
-    case "thread": return `Filet ${fmt(f.pitch)} mm sur Ø${fmt(f.r * 2)}`;
+    case "thread": return `Filet ${f.profile && f.profile !== "iso" ? THREAD_PROFILES[f.profile].label + " " : ""}${fmt(f.pitch)} mm sur Ø${fmt(f.r * 2)}`;
     case "pattern": return f.type === "mirror" ? "Symétrie" : f.type === "circular" ? `Répétition circulaire ×${f.count}` : `Répétition linéaire ×${f.count}`;
   }
   void doc;
@@ -191,6 +192,7 @@ export function parseProject(text: string): DocumentModel {
     }
     if (f.kind === "shell" && (!Array.isArray(f.faces) || !f.faces.every((r) => isVec(r.point, 3) && isVec(r.normal, 3)))) throw new Error("Une coque du projet est endommagée.");
     if (f.kind === "thread" && (!isVec(f.point, 3) || !isVec(f.dir, 3) || !["r", "pitch", "length", "offset", "rodLen"].every((k) => Number.isFinite((f as unknown as Record<string, number>)[k])))) throw new Error("Un filetage du projet est endommagé.");
+    if (f.kind === "thread" && f.profile !== undefined && !(f.profile in THREAD_PROFILES)) throw new Error("Un filetage du projet est endommagé.");
     if (f.kind === "hole" && (!isVec(f.point, 3) || !isVec(f.normal, 3))) throw new Error("Un trou du projet est endommagé.");
     if ((f.kind === "fillet" || f.kind === "chamfer") && (!Array.isArray(f.edges) || !f.edges.every((e) => isVec(e.mid, 3) && Number.isFinite(e.len)))) {
       throw new Error("Une opération du projet est endommagée.");

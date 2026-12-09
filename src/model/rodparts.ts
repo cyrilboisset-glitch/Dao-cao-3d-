@@ -1,6 +1,6 @@
 // Screw heads and threads from the faces of a round rod: detects circular end faces and complete cylindrical faces
 // in the mesh, and proposes starting dimensions (proportions only: the user adjusts them in the panel).
-import { METRIC_COARSE_PITCH } from "./profiles";
+import { specsForDiameter } from "./threads";
 import { defaultPrimitive } from "./doc";
 import { newId } from "../sketch/entities";
 import type { Axis, MeshResult, PrimitiveFeature, ThreadFeature, Vec3 } from "./types";
@@ -96,7 +96,7 @@ export function threadFeature(rod: Rod, near: Vec3 | null): ThreadFeature {
   const dir: Vec3 = [0, 0, 0];
   dir[a] = fromMin ? 1 : -1;
   const D = rod.r * 2;
-  const match = Object.entries(METRIC_COARSE_PITCH).find(([size]) => Math.abs(Number(size.slice(1)) - D) < 0.06);
+  const match = specsForDiameter(D)[0];
   const len = rod.max - rod.min;
-  return { id: newId("f"), kind: "thread", point, dir, r: rod.r, pitch: match ? match[1] : 1, length: len, offset: 0, rodLen: len };
+  return { id: newId("f"), kind: "thread", point, dir, r: rod.r, pitch: match ? match.pitch : 1, profile: match?.profile, length: len, offset: 0, rodLen: len };
 }
