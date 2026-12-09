@@ -107,11 +107,13 @@ describe("thread that adapts to the hole", () => {
     expect(b.mesh!.volume).toBeGreaterThan(40 * 40 * 20 - Math.PI * R * R * 12);
   }, 120000);
 
-  it("a custom hole without a depth is refused with a message", () => {
-    const { res } = run([box(40, 40, 20), { ...custom(11, 2), depth: null }]);
-    expect(res.statuses.h1.ok).toBe(false);
-    expect(res.statuses.h1.message).toMatch(/profondeur/);
-  });
+  it("a through custom hole is threaded over the whole thickness", () => {
+    const a = run([box(40, 40, 20), { ...custom(11, 2.5), depth: null }]).res;
+    const b = run([box(40, 40, 20), { ...custom(11, 2.5), depth: 20 }]).res;
+    expect(a.statuses.h1.ok, a.statuses.h1.message).toBe(true);
+    expect(a.mesh!.watertight).toBe(true);
+    expect(a.mesh!.volume).toBeCloseTo(b.mesh!.volume, 0);
+  }, 120000);
 
   it("the rod takes the hole's nominal diameter, pitch and profile; its cylinder is resized", () => {
     const rod = cyl(4, 20);

@@ -108,10 +108,13 @@ describe("helical threads", () => {
     expect(b.mesh!.volume).toBeGreaterThan(a.mesh!.volume - 60);
   });
 
-  it("a helical thread without a depth is refused with a message", () => {
-    const { res } = run([box(30, 30, 20), { id: "h2", kind: "hole", point: [0, 0, 20], normal: [0, 0, 1], dia: 4.2, depth: null, type: "simple", cbDia: 10, cbDepth: 3, thread: { size: "M5", kind: "tap", helical: true } }]);
-    expect(res.statuses.h2.ok).toBe(false);
-    expect(res.statuses.h2.message).toMatch(/profondeur/);
+  it("a helical thread in a through hole is cut over the whole thickness", () => {
+    const hole = (depth: number | null) => ({ id: "h2", kind: "hole" as const, point: [0, 0, 20] as [number, number, number], normal: [0, 0, 1] as [number, number, number], dia: 4.2, depth, type: "simple" as const, cbDia: 10, cbDepth: 3, thread: { size: "M5", kind: "tap" as const, helical: true } });
+    const thr = run([box(30, 30, 20), hole(null)]).res;
+    const blind = run([box(30, 30, 20), hole(20)]).res;
+    expect(thr.statuses.h2.ok, thr.statuses.h2.message).toBe(true);
+    expect(thr.mesh!.watertight).toBe(true);
+    expect(thr.mesh!.volume).toBeCloseTo(blind.mesh!.volume, 0);
   });
 });
 

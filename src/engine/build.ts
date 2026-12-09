@@ -193,14 +193,23 @@ export function cutHoleThread(prev: Shape3D, f: HoleFeature): Shape3D {
   const spec = holeThreadInfo(f);
   if (!spec) throw new FeatureError(f.thread?.size === "custom" ? "Réglez le pas du filet." : "Taille de vis inconnue pour le filetage.");
   const pitch = spec.pitch;
-  if (f.depth === null) throw new FeatureError("Un filetage hélicoïdal demande une profondeur (pas « à travers »).");
-  const r = need(f.dia, "Le diamètre") / 2, R = spec.D / 2, depth = f.depth;
+  const r = need(f.dia, "Le diamètre") / 2, R = spec.D / 2;
   const into = norm3([-f.normal[0], -f.normal[1], -f.normal[2]]);
+  // A through hole is threaded over the whole part: the depth is how far the part extends from the hole's face along the hole's axis.
+  let depth = f.depth ?? 0;
+  if (f.depth === null) {
+    const [lo, hi] = prev.boundingBox.bounds;
+    let far = 0;
+    for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]])
+      far = Math.max(far, (x - f.point[0]) * into[0] + (y - f.point[1]) * into[1] + (z - f.point[2]) * into[2]);
+    depth = far;
+    if (depth < 0.5) throw new FeatureError("Le trou traversant n'a rien à tarauder.");
+  }
   const out = [-into[0], -into[1], -into[2]];
   const margin = 1;
   const start: Vec3 = [f.point[0] + out[0] * margin, f.point[1] + out[1] * margin, f.point[2] + out[2] * margin];
   const band = Math.PI * (R * R - r * r) * depth;
-  return withThreadPhases(prev, (phase) => orient(buildTapGroove(r, R, pitch, depth + margin, phase, spec.profile), into, start), (removed) => removed > 0.08 * band && removed < band);
+  return withThreadPhases(prev, (phase) => orient(buildTapGroove(r, R, pitch, depth + margin + (f.depth === null ? 1 : 0), phase, spec.profile), into, start), (removed) => removed > 0.08 * band && removed < band);
 }
 
 export function buildPrimitive(f: PrimitiveFeature): Shape3D {

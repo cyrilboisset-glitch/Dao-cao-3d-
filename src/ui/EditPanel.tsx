@@ -197,19 +197,19 @@ function HoleForm({ f, upd }: { f: HoleFeature; upd: Upd }) {
             onChange={(profile) => upd({ ...f, thread: { ...f.thread!, profile } })} testId="hole-profile" />
           <ParamField label="Pas du filet" value={f.thread.pitch ?? 1} min={0.2} max={12} step={0.05} unit="mm" testId="p-hpitch" bind={{ id: f.id, key: "h.pitch" }}
             onLive={(pitch) => upd({ ...f, thread: { ...f.thread!, pitch } }, true)} onCommit={(pitch) => upd({ ...f, thread: { ...f.thread!, pitch } })} />
-          <div class="hint" data-testid="custom-tap-note">Le trou de Ø{String(f.dia).replace(".", ",")} mm est le diamètre intérieur ; le filet est taillé vers l'extérieur jusqu'à Ø{String(Math.round((f.dia + (f.thread.pitch ?? 1)) * 1000) / 1000).replace(".", ",")} mm (le diamètre qu'aura la tige). Le calcul prend plusieurs secondes et demande une profondeur. Sur la tige, choisissez « Adapter à un trou » pour qu'elle prenne ce diamètre et ce pas.</div>
+          <div class="hint" data-testid="custom-tap-note">Le trou de Ø{String(f.dia).replace(".", ",")} mm est le diamètre intérieur ; le filet est taillé vers l'extérieur jusqu'à Ø{String(Math.round((f.dia + (f.thread.pitch ?? 1)) * 1000) / 1000).replace(".", ",")} mm (le diamètre qu'aura la tige). Le calcul prend plusieurs secondes ; un trou traversant est fileté sur toute l'épaisseur de la pièce. Sur la tige, choisissez « Adapter à un trou » pour qu'elle prenne ce diamètre et ce pas.</div>
           <Btn onClick={() => upd({ ...f, thread: undefined })} testId="hole-custom-off">Retirer le taraudage</Btn>
         </>
       ) : !f.thread && (
-        <Btn onClick={() => upd({ ...f, thread: { size: "custom", kind: "tap", helical: true, pitch: 1, profile: "iso" }, depth: f.depth === null ? 10 : f.depth })} testId="hole-custom-tap">Tarauder ce trou (le filet s'adapte au diamètre)</Btn>
+        <Btn onClick={() => upd({ ...f, thread: { size: "custom", kind: "tap", helical: true, pitch: 1, profile: "iso" } })} testId="hole-custom-tap">Tarauder ce trou (le filet s'adapte au diamètre)</Btn>
       )}
       {f.thread?.kind === "tap" && f.thread.size !== "custom" && (
         <>
-          <Toggle label="Filet hélicoïdal réel" on={!!f.thread.helical} onChange={(on) => upd({ ...f, thread: { ...f.thread!, helical: on }, depth: on && f.depth === null ? 10 : f.depth })} testId="helical" />
-          {f.thread.helical && <div class="hint" data-testid="helical-note">Filet {THREAD_PROFILES[threadSpec(f.thread.size)?.profile ?? "iso"].label} taillé en hélice : le calcul prend quelques secondes (davantage sur téléphone) et demande une profondeur. Ajoutez-le en dernier.</div>}
+          <Toggle label="Filet hélicoïdal réel" on={!!f.thread.helical} onChange={(on) => upd({ ...f, thread: { ...f.thread!, helical: on } })} testId="helical" />
+          {f.thread.helical && <div class="hint" data-testid="helical-note">Filet {THREAD_PROFILES[threadSpec(f.thread.size)?.profile ?? "iso"].label} taillé en hélice : le calcul prend quelques secondes (davantage sur téléphone, et davantage encore sur un trou traversant épais). Ajoutez-le en dernier.</div>}
         </>
       )}
-      <Toggle label="Trou traversant" on={f.depth === null} onChange={(t) => upd({ ...f, depth: t ? null : 10, thread: t && f.thread && f.thread.size !== "custom" ? { ...f.thread, helical: false } : f.thread })} testId="through" />
+      <Toggle label="Trou traversant" on={f.depth === null} onChange={(t) => upd({ ...f, depth: t ? null : 10 })} testId="through" />
       {f.depth !== null && (
         <ParamField label="Profondeur" value={f.depth} min={0.1} max={60} step={0.5} unit="mm" testId="p-depth" bind={{ id: f.id, key: "depth" }}
           onLive={(x) => upd({ ...f, depth: x }, true)} onCommit={(x) => upd({ ...f, depth: x })} />
