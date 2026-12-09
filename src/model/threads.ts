@@ -92,9 +92,13 @@ export function isoDeviation(pos: string | undefined, pitch: number): number {
   return base === null ? 0 : (base + 11 * pitch) / 1000;
 }
 
+/** Typed clearance on the diameter (mm): a fixed amount plus a percentage of the nominal diameter. */
+export const typedClearance = (fit: { extra: number; pct?: number } | undefined, D: number): number =>
+  Math.max(0, fit?.extra ?? 0) + (Math.max(0, fit?.pct ?? 0) / 100) * D;
+
 /** Radial shift (mm) of an external thread's profile towards the axis: half of the ISO deviation plus the typed clearance. */
-export const externalShift = (fit: { pos: string; extra: number } | undefined, pitch: number): number =>
-  Math.max(0, isoDeviation(fit?.pos, pitch) + Math.max(0, fit?.extra ?? 0)) / 2;
+export const externalShift = (fit: { pos: string; extra: number; pct?: number } | undefined, pitch: number, D: number): number =>
+  Math.max(0, isoDeviation(fit?.pos, pitch) + typedClearance(fit, D)) / 2;
 
 /** Radial shift (mm) of an internal thread's profile away from the axis (position G; H gives 0). */
 export const internalShift = (pos: string | undefined, pitch: number): number => isoDeviation(pos, pitch) / 2;

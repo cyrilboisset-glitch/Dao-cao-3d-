@@ -8,7 +8,7 @@ import type {
 } from "../model/types";
 import { screwHoleDiameter } from "../model/profiles";
 import { holeThreadInfo, tappedHoles } from "../model/pairing";
-import { EXTERNAL_POSITIONS, INTERNAL_POSITIONS, THREAD_PROFILES, THREAD_SPECS, externalShift, internalShift, isoDeviation, specsForDiameter, threadSpec, type ThreadProfile } from "../model/threads";
+import { EXTERNAL_POSITIONS, INTERNAL_POSITIONS, THREAD_PROFILES, THREAD_SPECS, externalShift, internalShift, isoDeviation, specsForDiameter, typedClearance, threadSpec, type ThreadProfile } from "../model/threads";
 import { MODE_LABEL, SHAPE_LABEL, featureLabel, planeFromFace } from "../model/doc";
 import { Btn, ParamField, Segmented, Toggle } from "./components";
 import { ICheck, IClose, ITrash, IWarn } from "./icons";
@@ -107,7 +107,7 @@ function PrimitiveForm({ f, upd, modeOptions }: { f: PrimitiveFeature; upd: Upd;
       {f.shape === "trapezoid" && <>{dim("w", "Largeur du bas", 100)}{dim("w2", "Largeur du haut", 100)}{dim("d", "Longueur (Y)", 150)}{dim("h", "Hauteur", 100)}</>}
       {f.shape === "screw" && <>{dim("r", "Diamètre nominal", 30, { scale: 2 })}{dim("pitch", "Pas", 5, { min: 0.1 })}{dim("h", "Longueur", 100)}
         <div class="hint" data-testid="screw-rod-note">Filet ISO 60° taillé en hélice (pas gros ISO : voir les puces du trou). Calcul de quelques secondes.</div>
-        <FitBox fit={f.fit} pitch={f.p.pitch ?? 1} onChange={(fit) => upd({ ...f, fit })} testId="screw-fit" /></>}
+        <FitBox fit={f.fit} pitch={f.p.pitch ?? 1} D={(f.p.r ?? 2.5) * 2} onChange={(fit) => upd({ ...f, fit })} testId="screw-fit" /></>}
       {f.shape === "cone" && <>{dim("r", "Diamètre de la base", 80, { scale: 2, min: 0 })}{dim("r2", "Diamètre du haut (0 = pointe)", 80, { scale: 2, min: 0 })}{dim("h", "Hauteur", 100)}</>}
       {(f.shape === "cylinder" || f.shape === "cone" || f.shape === "prism" || f.shape === "screw") && (
         <Segmented label="Direction de l'axe" value={f.axis} options={[{ value: "z", label: "Z (haut)" }, { value: "x", label: "X" }, { value: "y", label: "Y" }]} onChange={(axis) => upd({ ...f, axis })} testId="axis" />
@@ -330,15 +330,18 @@ function PatternForm({ f, upd }: { f: PatternFeature; upd: Upd }) {
 const mm3 = (x: number) => String(Math.round(x * 1000) / 1000).replace(".", ",");
 
 /** ISO 965 clearance of an external thread: tolerance position plus the extra clearance typed by the user. */
-function FitBox({ fit, pitch, onChange, testId }: { fit: { pos: string; extra: number } | undefined; pitch: number; onChange: (f: { pos: string; extra: number }) => void; testId: string }) {
-  const pos = fit?.pos ?? "h", extra = fit?.extra ?? 0;
-  const total = isoDeviation(pos, pitch) + extra;
+function FitBox({ fit, pitch, D, onChange, testId }: { fit: { pos: string; extra: number; pct?: number } | undefined; pitch: number; D: number; onChange: (f: { pos: string; extra: number; pct?: number }) => void; testId: string }) {
+  const pos = fit?.pos ?? "h", extra = fit?.extra ?? 0, pct = fit?.pct ?? 0;
+  const typed = typedClearance({ extra, pct }, D);
+  const total = isoDeviation(pos, pitch) + typed;
   return (
     <>
-      <Segmented label="Jeu du filet (ISO 965, position)" value={pos} options={EXTERNAL_POSITIONS.map((v) => ({ value: v, label: v === "h" ? "h (aucun)" : v }))} onChange={(p) => onChange({ pos: p, extra })} testId={`${testId}-pos`} />
+      <Segmented label="Jeu du filet (ISO 965, position)" value={pos} options={EXTERNAL_POSITIONS.map((v) => ({ value: v, label: v === "h" ? "h (aucun)" : v }))} onChange={(p) => onChange({ pos: p, extra, pct })} testId={`${testId}-pos`} />
       <ParamField label="Jeu en plus (sur le diamètre)" value={extra} min={0} max={1} step={0.05} unit="mm" testId={`${testId}-extra`}
-        onLive={(e) => onChange({ pos, extra: e })} onCommit={(e) => onChange({ pos, extra: e })} />
-      <div class="hint" data-testid={`${testId}-note`}>Jeu sur le diamètre : {mm3(total)} mm = ISO 965 position {pos} au pas {String(pitch).replace(".", ",")} ({mm3(isoDeviation(pos, pitch))} mm) + votre jeu ({mm3(extra)} mm). Le filet est décalé de {mm3(externalShift({ pos, extra }, pitch))} mm vers l'axe sur chaque côté.</div>
+        onLive={(e) => onChange({ pos, extra: e, pct })} onCommit={(e) => onChange({ pos, extra: e, pct })} />
+      <ParamField label="Jeu en plus (% du diamètre)" value={pct} min={0} max={5} step={0.1} unit="%" testId={`${testId}-pct`}
+        onLive={(v) => onChange({ pos, extra, pct: v })} onCommit={(v) => onChange({ pos, extra, pct: v })} />
+      <div class="hint" data-testid={`${testId}-note`}>Jeu sur le diamètre : {mm3(total)} mm = ISO 965 position {pos} au pas {String(pitch).replace(".", ",")} ({mm3(isoDeviation(pos, pitch))} mm) + votre jeu ({mm3(typed)} mm : {mm3(extra)} mm + {String(pct).replace(".", ",")} % de Ø{mm3(D)}). Le filet est décalé de {mm3(externalShift({ pos, extra, pct }, pitch, D))} mm vers l'axe sur chaque côté.</div>
     </>
   );
 }
@@ -384,7 +387,7 @@ function ThreadForm({ f, upd }: { f: ThreadFeature; upd: Upd }) {
         onLive={(length) => upd({ ...f, length }, true)} onCommit={(length) => upd({ ...f, length })} />
       <ParamField label="Départ à (depuis l'extrémité)" value={f.offset} min={0} max={maxLen} step={0.5} unit="mm" testId="p-thread-offset" bind={{ id: f.id, key: "thread.offset" }}
         onLive={(offset) => upd({ ...f, offset }, true)} onCommit={(offset) => upd({ ...f, offset })} />
-      <FitBox fit={f.fit} pitch={f.pitch} onChange={(fit) => upd({ ...f, fit })} testId="thread-fit" />
+      <FitBox fit={f.fit} pitch={f.pitch} D={f.r * 2} onChange={(fit) => upd({ ...f, fit })} testId="thread-fit" />
       <Toggle label="Pas à gauche" on={!!f.left} onChange={(left) => upd({ ...f, left })} testId="thread-left" />
       <Btn onClick={flip} testId="thread-flip">Partir de l'autre extrémité</Btn>
     </>

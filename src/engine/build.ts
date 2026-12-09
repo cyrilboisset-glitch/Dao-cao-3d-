@@ -137,7 +137,7 @@ export function buildThread(f: ThreadFeature, phase = 0): Shape3D {
   const dir = norm3(f.dir);
   const margin = f.offset <= 1e-9 ? 1 : 0; // a thread that starts at the end of the rod begins 1 mm outside it
   const start: Vec3 = [f.point[0] + dir[0] * (f.offset - margin), f.point[1] + dir[1] * (f.offset - margin), f.point[2] + dir[2] * (f.offset - margin)];
-  let g = buildThreadGroove(R, pitch, len + margin, phase, f.profile ?? "iso", externalShift(f.fit, pitch));
+  let g = buildThreadGroove(R, pitch, len + margin, phase, f.profile ?? "iso", externalShift(f.fit, pitch, 2 * R));
   if (f.left) g = g.mirror("XZ", [0, 0, 0]); // mirrored helix = left-handed thread
   return orient(g, dir, start);
 }
@@ -145,7 +145,7 @@ export function buildThread(f: ThreadFeature, phase = 0): Shape3D {
 /** Cuts the external thread of a thread feature into `prev`. */
 export function cutThread(prev: Shape3D, f: ThreadFeature): Shape3D {
   const R = need(f.r, "Le rayon"), pitch = need(f.pitch, "Le pas"), len = need(f.length, "La longueur filetée");
-  const shift = externalShift(f.fit, pitch);
+  const shift = externalShift(f.fit, pitch, 2 * R);
   const band = Math.PI * (R * R - (R - threadDepth(f.profile, pitch) - shift) ** 2) * len;
   const cut = withThreadPhases(prev, (phase) => buildThread(f, phase), (removed) => removed > 0.08 * band && removed < band);
   if (shift < 0.0005) return cut;
@@ -263,7 +263,7 @@ export function buildPrimitive(f: PrimitiveFeature): Shape3D {
     case "screw": {
       const R = need(f.p.r, "Le rayon"), pitch = need(f.p.pitch, "Le pas");
       if (pitch > R) throw new FeatureError("Le pas est trop grand pour ce diamètre.");
-      const shift = externalShift(f.fit, pitch);
+      const shift = externalShift(f.fit, pitch, 2 * R);
       if (R - shift - threadDepth("iso", pitch) < 0.3) throw new FeatureError("Le jeu du filet est trop grand pour ce diamètre.");
       return orient(buildScrew(R - shift, pitch, need(f.p.h, "La longueur")), dir, [x, y, z]);
     }

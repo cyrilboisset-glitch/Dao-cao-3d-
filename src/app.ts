@@ -279,8 +279,8 @@ export function startHead(faceIndex: number, kind: HeadKind) {
 
 /** External thread on the length of a round rod (a complete cylindrical face). */
 /** ISO 965 fit for a new external thread: the chosen position and the extra clearance typed for this project's filament. */
-export function newThreadFit(): { pos: string; extra: number } {
-  return { pos: state.settings.threadFit?.ext ?? "g", extra: state.settings.clearances[state.doc.settings.filamentId]?.thread ?? 0 };
+export function newThreadFit(): { pos: string; extra: number; pct: number } {
+  return { pos: state.settings.threadFit?.ext ?? "g", extra: state.settings.clearances[state.doc.settings.filamentId]?.thread ?? 0, pct: state.settings.threadPct ?? 0.4 };
 }
 
 export function startThread(faceIndex: number) {

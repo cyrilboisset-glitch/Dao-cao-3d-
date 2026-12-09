@@ -178,9 +178,13 @@ describe("ISO 965 clearance of threads", () => {
     expect(isoDeviation("e", 1)).toBeGreaterThan(isoDeviation("f", 1));
     expect(isoDeviation("f", 1)).toBeGreaterThan(isoDeviation("g", 1));
   });
+  it("a percentage of the diameter is added to the typed clearance (0.4 % of Ø10 = 0.04 mm)", () => {
+    expect(externalShift({ pos: "h", extra: 0, pct: 0.4 }, 1, 10)).toBeCloseTo(0.02, 6);
+    expect(externalShift({ pos: "g", extra: 0.1, pct: 0.4 }, 1, 10)).toBeCloseTo((0.026 + 0.1 + 0.04) / 2, 6);
+  });
   it("shifts are half the diametral clearance; the typed clearance only goes on external threads", () => {
-    expect(externalShift({ pos: "g", extra: 0.2 }, 1)).toBeCloseTo((0.026 + 0.2) / 2, 6);
-    expect(externalShift(undefined, 1)).toBe(0);
+    expect(externalShift({ pos: "g", extra: 0.2 }, 1, 10)).toBeCloseTo((0.026 + 0.2) / 2, 6);
+    expect(externalShift(undefined, 1, 10)).toBe(0);
     expect(internalShift("G", 1)).toBeCloseTo(0.013, 6);
     expect(internalShift("H", 1)).toBe(0);
   });

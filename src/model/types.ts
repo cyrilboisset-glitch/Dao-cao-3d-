@@ -88,7 +88,7 @@ export interface PrimitiveFeature extends FeatureBase {
   axis: Axis;
   mode: BoolMode;
   /** Threaded rod (screw): ISO 965 position and extra diametral clearance, as for ThreadFeature. */
-  fit?: { pos: string; extra: number };
+  fit?: { pos: string; extra: number; /** Extra clearance as a percentage of the nominal diameter. */ pct?: number };
 }
 
 export interface SketchFeature extends FeatureBase {
@@ -208,7 +208,7 @@ export interface ThreadFeature extends FeatureBase {
   /** Id of the tapped hole this thread was adapted to. */
   pair?: string;
   /** ISO 965 tolerance position of the external thread (h = no allowance) and the extra diametral clearance typed by the user. */
-  fit?: { pos: string; extra: number };
+  fit?: { pos: string; extra: number; /** Extra clearance as a percentage of the nominal diameter. */ pct?: number };
 }
 
 export type Feature =

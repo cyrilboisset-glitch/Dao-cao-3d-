@@ -360,8 +360,19 @@ function SettingsDialog() {
         </div>
         <h3>Filets : jeu selon ISO 965</h3>
         <p class="hint" data-testid="threadfit-note">
-          Le jeu de base d'un filet vient de l'écart fondamental de la norme ISO 965-1 : filet extérieur h (aucun), g, f ou e ; filet intérieur H (aucun) ou G. Position g au pas P : 15 + 11 P µm sur le diamètre (au pas 1 : 0,026 mm). Les positions f et e sont des approximations de la norme. Ces écarts sont bien plus petits que la précision d'une imprimante : ajoutez le jeu mesuré sur votre pièce d'essai avec « Jeu en plus des filets » (il s'ajoute au filet extérieur, la tige).
+          Le jeu de base d'un filet vient de l'écart fondamental de la norme ISO 965-1 : filet extérieur h (aucun), g, f ou e ; filet intérieur H (aucun) ou G. Position g au pas P : 15 + 11 P µm sur le diamètre (au pas 1 : 0,026 mm). Les positions f et e sont des approximations de la norme. Ces écarts sont bien plus petits que la précision d'une imprimante : ajoutez le jeu mesuré sur votre pièce d'essai avec « Jeu en plus des filets » (en mm sur le diamètre) ou en pourcentage du diamètre, 0,4 % par défaut : il s'ajoute au filet extérieur, la tige.
         </p>
+        <label class="clearance">
+          <span>Jeu en plus des filets extérieurs (% du diamètre)</span>
+          <input type="text" inputMode="decimal" placeholder="0,4" data-testid="threadpct" aria-label="Jeu des filets en pourcentage du diamètre"
+            defaultValue={String(app.settings.threadPct ?? 0.4).replace(".", ",")}
+            onBlur={(e) => {
+              const t = (e.target as HTMLInputElement).value.trim().replace(",", ".");
+              const v = t === "" ? 0 : Number(t);
+              if (!Number.isFinite(v) || v < 0 || v > 5) { toast("Valeur entre 0 et 5 %.", "error"); return; }
+              void saveSettings({ threadPct: v }).then((s) => set({ settings: s }));
+            }} />
+        </label>
         <div class="seg-label">Filet extérieur (tige, vis)</div>
         <div class="chips" data-testid="threadfit-ext">
           {EXTERNAL_POSITIONS.map((pos) => (
