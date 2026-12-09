@@ -80,3 +80,85 @@ describe("wide thread in a tapped hole", () => {
     }, 120000);
   }
 });
+
+import { adaptThreadToHole, holeThreadInfo, tappedHoles } from "../src/model/pairing";
+import type { Feature, HoleFeature } from "../src/model/types";
+
+describe("thread that adapts to the hole", () => {
+  const custom = (dia: number, pitch: number, profile: "iso" | "trap" | "acme" | "square" = "iso"): HoleFeature =>
+    ({ id: "h1", kind: "hole", point: [0, 0, 20], normal: [0, 0, 1], dia, depth: 12, type: "simple", cbDia: 10, cbDepth: 3, thread: { size: "custom", kind: "tap", helical: true, pitch, profile } });
+
+  it("a custom hole keeps its typed diameter as inner diameter; the nominal is hole + pitch", () => {
+    const info = holeThreadInfo(custom(9, 2, "trap"))!;
+    expect(info.D).toBeCloseTo(11, 6); expect(info.pitch).toBe(2); expect(info.profile).toBe("trap");
+    expect(holeThreadInfo({ ...custom(9, 2), thread: undefined })).toBeNull();
+    expect(holeThreadInfo(custom(9, 0))).toBeNull();
+  });
+
+  it("any hole diameter can be threaded: the groove goes outwards and removes more than the bore", () => {
+    const h = custom(11, 2.5, "trap");
+    const a = run([box(40, 40, 20), { ...h, id: "h0", thread: undefined }]).res;
+    const b = run([box(40, 40, 20), h]).res;
+    expect(b.statuses.h1.ok, b.statuses.h1.message).toBe(true);
+    expect(b.mesh!.watertight).toBe(true);
+    expect(b.mesh!.volume).toBeLessThan(a.mesh!.volume - 5);
+    // nothing is cut beyond the nominal radius (11 + 2.5) / 2
+    const R = (11 + 2.5) / 2;
+    expect(b.mesh!.volume).toBeGreaterThan(40 * 40 * 20 - Math.PI * R * R * 12);
+  }, 120000);
+
+  it("a custom hole without a depth is refused with a message", () => {
+    const { res } = run([box(40, 40, 20), { ...custom(11, 2), depth: null }]);
+    expect(res.statuses.h1.ok).toBe(false);
+    expect(res.statuses.h1.message).toMatch(/profondeur/);
+  });
+
+  it("the rod takes the hole's nominal diameter, pitch and profile; its cylinder is resized", () => {
+    const rod = cyl(4, 20);
+    const thread: Feature = { id: "t1", kind: "thread", point: [0, 0, 0], dir: [0, 0, 1], r: 4, pitch: 1, length: 20, offset: 0, rodLen: 20 };
+    const hole = custom(9, 2, "trap");
+    const r = adaptThreadToHole([rod, hole, thread], "t1", "h1");
+    expect("error" in r).toBe(false);
+    if ("error" in r) return;
+    const th = r.changed.find((f) => f.kind === "thread") as import("../src/model/types").ThreadFeature;
+    const cy = r.changed.find((f) => f.kind === "primitive") as import("../src/model/types").PrimitiveFeature;
+    expect(th.r).toBeCloseTo(5.5, 6); expect(th.pitch).toBe(2); expect(th.profile).toBe("trap"); expect(th.pair).toBe("h1");
+    expect(cy.p.r).toBeCloseTo(5.5, 6);
+    expect(r.warning).toBeUndefined();
+  });
+
+  it("a rod that is not a simple cylinder keeps its diameter and gets a warning", () => {
+    const thread: Feature = { id: "t1", kind: "thread", point: [0, 0, 0], dir: [0, 0, 1], r: 4, pitch: 1, length: 20, offset: 0, rodLen: 20 };
+    const r = adaptThreadToHole([box(10, 10, 10), custom(9, 2), thread], "t1", "h1");
+    expect("error" in r).toBe(false);
+    if ("error" in r) return;
+    expect(r.changed).toHaveLength(1);
+    expect(r.warning).toMatch(/cylindre simple/);
+    expect(adaptThreadToHole([thread], "t1", "nope")).toEqual({ error: "Le filet ou le trou est introuvable." });
+  });
+
+  it("the paired screw and hole mate: rod nominal radius equals the hole's groove radius", () => {
+    const hole = custom(9, 2, "trap");
+    const rod = cyl(4, 20);
+    const thread: Feature = { id: "t1", kind: "thread", point: [0, 0, 0], dir: [0, 0, 1], r: 4, pitch: 1, length: 20, offset: 0, rodLen: 20 };
+    const r = adaptThreadToHole([rod, hole, thread], "t1", "h1");
+    if ("error" in r) throw new Error(r.error);
+    const feats = [r.changed[0], r.changed[1]];
+    const { res } = run(feats);
+    expect(res.statuses.t1.ok, res.statuses.t1.message).toBe(true);
+    expect(res.mesh!.watertight).toBe(true);
+    const bb = res.mesh!.bbox!;
+    expect(bb.max[0] - bb.min[0]).toBeCloseTo(11, 2); // rod nominal Ø = 9 + 2
+    expect(tappedHoles([rod, hole, thread])).toHaveLength(1);
+  }, 120000);
+});
+
+describe("rod measured on the mesh", () => {
+  it("a thread radius off by a few thousandths still finds its cylinder", () => {
+    const thread: Feature = { id: "t1", kind: "thread", point: [0, 0, 0.001], dir: [0, 0, 1], r: 3.9975, pitch: 1, length: 20, offset: 0, rodLen: 19.998 };
+    const hole: HoleFeature = { id: "h1", kind: "hole", point: [0, 0, 20], normal: [0, 0, 1], dia: 9, depth: 12, type: "simple", cbDia: 10, cbDepth: 3, thread: { size: "custom", kind: "tap", helical: true, pitch: 2 } };
+    const r = adaptThreadToHole([cyl(4, 20), hole, thread], "t1", "h1");
+    if ("error" in r) throw new Error(r.error);
+    expect(r.changed).toHaveLength(2);
+  });
+});

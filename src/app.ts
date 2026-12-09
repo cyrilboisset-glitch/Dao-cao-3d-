@@ -1,4 +1,5 @@
 // Application state and actions. The UI reads `state` (via useApp) and calls the actions.
+import { adaptThreadToHole } from "./model/pairing";
 import { useEffect, useState } from "preact/hooks";
 import { EngineClient } from "./engine/client";
 import type { ComputeResult, DocumentModel, EdgeRef, Constraint, FaceRef, Feature, PlaneDef, PrimitiveShape, ShellFeature, SketchEntity, Variable, Vec3 } from "./model/types";
@@ -320,6 +321,18 @@ export function updateFeature(f: Feature, live = false) {
   if (!state.edit) return;
   set({ doc: applyBindings(replaceFeature(state.doc, f)) });
   recompute(live ? "draft" : "fine");
+}
+
+/** Adapts the thread being edited (pitch, profile and the rod's diameter) to a tapped hole. */
+export function pairThreadWithHole(threadId: string, holeId: string) {
+  if (!state.edit) return;
+  const r = adaptThreadToHole(state.doc.features, threadId, holeId);
+  if ("error" in r) return toast(r.error, "error");
+  let doc = state.doc;
+  for (const f of r.changed) doc = replaceFeature(doc, f);
+  set({ doc: applyBindings(doc) });
+  recompute("fine");
+  if (r.warning) toast(r.warning, "info");
 }
 
 export function currentEditStatus() {

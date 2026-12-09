@@ -127,6 +127,7 @@ Principes qui garantissent la fiabilité :
   - chanfrein à deux longueurs (angle libre, face A/B inversables).
   - têtes de vis sur une face circulaire (ronde, hexagonale mâle, hexagonale femelle) et filet hélicoïdal sur le côté d'une tige (pas M reconnu depuis le diamètre, sinon 1 mm). Limites : tiges alignées sur X/Y/Z, calcul de plusieurs secondes, petits diamètres (M3) et pas fins parfois refusés.
   - pas de vis larges : pas photo UNC (1/4-20 « Kodak », 3/8-16, 1/2-13, 5/8-11, 3/4-10, valeurs issues de la définition du pouce), trapézoïdal Tr10×2 à Tr24×5, et profils ACME 29° et carré en pas libre, sur tiges et trous taraudés (profil de base, sans jeu). Limite : les profils ACME et carré se règlent sur les tiges, pas dans les trous.
+  - filet qui s'adapte au trou : « Tarauder ce trou » sur un trou de n'importe quel diamètre (le diamètre saisi est le diamètre intérieur, le filet est taillé vers l'extérieur de la moitié du pas), puis sur une tige « Adapter à un trou » : pas, profil et diamètre de la tige (cylindre simple) suivent le trou.
   Tous les jeux sont à saisir par vous (0 par défaut, jamais inventés) ; les cotes de départ sont génériques, à régler d'après
   la fiche de votre aimant, insert, écrou ou roulement.
   **Limites connues** : fixations posées sur une face horizontale du dessus ; clip à crochet rectangulaire sans pente d'entrée ;

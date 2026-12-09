@@ -128,7 +128,7 @@ export function featureLabel(f: Feature, doc?: DocumentModel): string {
     case "sketch": return "Esquisse";
     case "extrude": return f.mode === "cut" ? "Extrusion (enlever)" : f.mode === "intersect" ? "Extrusion (intersection)" : "Extrusion";
     case "revolve": return "Révolution";
-    case "hole": return f.thread ? `Trou ${f.thread.size} (${f.thread.kind === "tap" ? "taraudage" : "passage"})` : f.type === "cbore" ? "Trou lamé" : f.type === "csink" ? "Trou fraisé" : "Trou";
+    case "hole": return f.thread?.size === "custom" ? `Trou taraudé pas ${fmt(f.thread.pitch ?? 0)}` : f.thread ? `Trou ${f.thread.size} (${f.thread.kind === "tap" ? "taraudage" : "passage"})` : f.type === "cbore" ? "Trou lamé" : f.type === "csink" ? "Trou fraisé" : "Trou";
     case "fillet": return `Congé R${fmt(f.r)}`;
     case "chamfer": return f.d2 !== undefined && f.d2 !== f.d ? `Chanfrein ${fmt(f.d)} × ${fmt(f.d2)}` : `Chanfrein ${fmt(f.d)}`;
     case "shell": return `Coque ${fmt(f.t)}`;
@@ -242,6 +242,7 @@ export const PARAMS: Record<string, { get: (f: Feature) => number | undefined; s
   d: { get: (f) => (f.kind === "chamfer" ? f.d : undefined), set: (f, v) => (f.kind === "chamfer" ? { ...f, d: v } : f) },
 };
 PARAMS.d2 = { get: (f) => (f.kind === "chamfer" ? f.d2 : undefined), set: (f, v) => (f.kind === "chamfer" ? { ...f, d2: v } : f) };
+PARAMS["h.pitch"] = { get: (f) => (f.kind === "hole" ? f.thread?.pitch : undefined), set: (f, v) => (f.kind === "hole" && f.thread ? { ...f, thread: { ...f.thread, pitch: v } } : f) };
 PARAMS["thread.pitch"] = { get: (f) => (f.kind === "thread" ? f.pitch : undefined), set: (f, v) => (f.kind === "thread" ? { ...f, pitch: v } : f) };
 PARAMS["thread.length"] = { get: (f) => (f.kind === "thread" ? f.length : undefined), set: (f, v) => (f.kind === "thread" ? { ...f, length: v } : f) };
 PARAMS["thread.offset"] = { get: (f) => (f.kind === "thread" ? f.offset : undefined), set: (f, v) => (f.kind === "thread" ? { ...f, offset: v } : f) };

@@ -1,12 +1,13 @@
 // Feature editors: one panel per operation, with live preview, numeric entry and OK / Cancel.
 import { useMemo, useRef } from "preact/hooks";
 import {
-  cancelEdit, commitEdit, currentEditStatus, deleteFeature, oppositeFaceRef, state, updateFeature, useApp,
+  cancelEdit, commitEdit, currentEditStatus, deleteFeature, oppositeFaceRef, pairThreadWithHole, state, updateFeature, useApp,
 } from "../app";
 import type {
   BoolMode, ChamferFeature, PatternFeature, ShellFeature, ThreadFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, PrimitiveFeature, RevolveFeature, Vec3,
 } from "../model/types";
 import { screwHoleDiameter } from "../model/profiles";
+import { holeThreadInfo, tappedHoles } from "../model/pairing";
 import { THREAD_PROFILES, THREAD_SPECS, specsForDiameter, threadSpec, type ThreadProfile } from "../model/threads";
 import { MODE_LABEL, SHAPE_LABEL, featureLabel, planeFromFace } from "../model/doc";
 import { Btn, ParamField, Segmented, Toggle } from "./components";
@@ -173,7 +174,7 @@ function HoleForm({ f, upd }: { f: HoleFeature; upd: Upd }) {
     <>
       <Segmented label="Type" value={f.type} options={[{ value: "simple", label: "Simple" }, { value: "cbore", label: "Lamé" }, { value: "csink", label: "Fraisé" }]} onChange={(type) => upd({ ...f, type })} testId="hole-type" />
       <ParamField label="Diamètre" value={f.dia} min={0.5} max={30} step={0.1} unit="mm" testId="p-dia" bind={{ id: f.id, key: "dia" }}
-        onLive={(x) => upd({ ...f, dia: x, thread: undefined }, true)} onCommit={(x) => upd({ ...f, dia: x, thread: undefined })} />
+        onLive={(x) => upd({ ...f, dia: x, thread: keepCustom(f) }, true)} onCommit={(x) => upd({ ...f, dia: x, thread: keepCustom(f) })} />
       <div class="seg-label">Vis (métrique, pas photo, trapézoïdal)</div>
       <div class="chips" aria-label="Vis normalisées" data-testid="screw-chips">
         {(["pass", "tap"] as const).map((kind) => (
@@ -186,17 +187,29 @@ function HoleForm({ f, upd }: { f: HoleFeature; upd: Upd }) {
           </div>
         ))}
       </div>
-      {f.thread && <div class="hint" data-testid="screw-note">{f.thread.kind === "tap" ? `Taraudage ${f.thread.size} : trou de ${String(f.dia).replace(".", ",")} mm (diamètre nominal − pas${(state.settings.clearances[state.doc.settings.filamentId]?.tap ?? 0) ? " + votre jeu" : ""}).` : `Passage ${f.thread.size} : trou de ${String(f.dia).replace(".", ",")} mm${(state.settings.clearances[state.doc.settings.filamentId]?.pass ?? 0) ? " (jeu inclus)" : " (sans jeu : réglez-le dans Filament et imprimante)"}.`}</div>}
+      {f.thread && f.thread.size !== "custom" && <div class="hint" data-testid="screw-note">{f.thread.kind === "tap" ? `Taraudage ${f.thread.size} : trou de ${String(f.dia).replace(".", ",")} mm (diamètre nominal − pas${(state.settings.clearances[state.doc.settings.filamentId]?.tap ?? 0) ? " + votre jeu" : ""}).` : `Passage ${f.thread.size} : trou de ${String(f.dia).replace(".", ",")} mm${(state.settings.clearances[state.doc.settings.filamentId]?.pass ?? 0) ? " (jeu inclus)" : " (sans jeu : réglez-le dans Filament et imprimante)"}.`}</div>}
       <div class="chips" aria-label="Diamètres courants">
         {[3, 3.4, 4, 5, 6, 8, 10].map((d) => <button key={d} type="button" class={`chip${f.dia === d ? " on" : ""}`} onClick={() => upd({ ...f, dia: d, thread: undefined })}>Ø{String(d).replace(".", ",")}</button>)}
       </div>
-      {f.thread?.kind === "tap" && (
+      {f.thread?.size === "custom" ? (
+        <>
+          <Segmented label="Profil du filet" value={f.thread.profile ?? "iso"} options={(Object.keys(THREAD_PROFILES) as ThreadProfile[]).map((v) => ({ value: v, label: THREAD_PROFILES[v].label }))}
+            onChange={(profile) => upd({ ...f, thread: { ...f.thread!, profile } })} testId="hole-profile" />
+          <ParamField label="Pas du filet" value={f.thread.pitch ?? 1} min={0.2} max={12} step={0.05} unit="mm" testId="p-hpitch" bind={{ id: f.id, key: "h.pitch" }}
+            onLive={(pitch) => upd({ ...f, thread: { ...f.thread!, pitch } }, true)} onCommit={(pitch) => upd({ ...f, thread: { ...f.thread!, pitch } })} />
+          <div class="hint" data-testid="custom-tap-note">Le trou de Ø{String(f.dia).replace(".", ",")} mm est le diamètre intérieur ; le filet est taillé vers l'extérieur jusqu'à Ø{String(Math.round((f.dia + (f.thread.pitch ?? 1)) * 1000) / 1000).replace(".", ",")} mm (le diamètre qu'aura la tige). Le calcul prend plusieurs secondes et demande une profondeur. Sur la tige, choisissez « Adapter à un trou » pour qu'elle prenne ce diamètre et ce pas.</div>
+          <Btn onClick={() => upd({ ...f, thread: undefined })} testId="hole-custom-off">Retirer le taraudage</Btn>
+        </>
+      ) : !f.thread && (
+        <Btn onClick={() => upd({ ...f, thread: { size: "custom", kind: "tap", helical: true, pitch: 1, profile: "iso" }, depth: f.depth === null ? 10 : f.depth })} testId="hole-custom-tap">Tarauder ce trou (le filet s'adapte au diamètre)</Btn>
+      )}
+      {f.thread?.kind === "tap" && f.thread.size !== "custom" && (
         <>
           <Toggle label="Filet hélicoïdal réel" on={!!f.thread.helical} onChange={(on) => upd({ ...f, thread: { ...f.thread!, helical: on }, depth: on && f.depth === null ? 10 : f.depth })} testId="helical" />
           {f.thread.helical && <div class="hint" data-testid="helical-note">Filet {THREAD_PROFILES[threadSpec(f.thread.size)?.profile ?? "iso"].label} taillé en hélice : le calcul prend quelques secondes (davantage sur téléphone) et demande une profondeur. Ajoutez-le en dernier.</div>}
         </>
       )}
-      <Toggle label="Trou traversant" on={f.depth === null} onChange={(t) => upd({ ...f, depth: t ? null : 10, thread: t && f.thread ? { ...f.thread, helical: false } : f.thread })} testId="through" />
+      <Toggle label="Trou traversant" on={f.depth === null} onChange={(t) => upd({ ...f, depth: t ? null : 10, thread: t && f.thread && f.thread.size !== "custom" ? { ...f.thread, helical: false } : f.thread })} testId="through" />
       {f.depth !== null && (
         <ParamField label="Profondeur" value={f.depth} min={0.1} max={60} step={0.5} unit="mm" testId="p-depth" bind={{ id: f.id, key: "depth" }}
           onLive={(x) => upd({ ...f, depth: x }, true)} onCommit={(x) => upd({ ...f, depth: x })} />
@@ -306,9 +319,12 @@ function PatternForm({ f, upd }: { f: PatternFeature; upd: Upd }) {
 
 // ----------------------------------------------------------------------- shell --
 
+const keepCustom = (f: HoleFeature) => (f.thread?.size === "custom" ? f.thread : undefined);
+
 function ThreadForm({ f, upd }: { f: ThreadFeature; upd: Upd }) {
   const D = f.r * 2;
   const sizes = specsForDiameter(D);
+  const holes = tappedHoles(state.doc.features);
   const profile: ThreadProfile = f.profile ?? "iso";
   const maxLen = Math.max(1, f.rodLen - f.offset);
   const flip = () => {
@@ -319,6 +335,15 @@ function ThreadForm({ f, upd }: { f: ThreadFeature; upd: Upd }) {
   return (
     <>
       <div class="hint" data-testid="thread-note">Filet {THREAD_PROFILES[profile].label} taillé en hélice sur une tige de Ø{String(Math.round(D * 100) / 100).replace(".", ",")} mm{sizes.length ? ` (tailles normalisées à ce diamètre : ${sizes.map((s) => `${s.label} pas ${String(s.pitch).replace(".", ",")} mm`).join(", ")})` : " : ce diamètre n'est pas une taille normalisée connue, réglez le pas vous-même"}. Le calcul prend de 3 à 10 secondes (jusqu'à 30 s avec beaucoup de tours) ; les petits diamètres et les pas fins sont les moins fiables : raccourcissez la longueur filetée si le calcul échoue.</div>
+      <div class="seg-label">Adapter à un trou taraudé</div>
+      {holes.length === 0 ? <div class="hint" data-testid="pair-none">Aucun trou taraudé dans le projet. Créez un trou, puis « Taraudage » (ou « Tarauder ce trou »), pour que la tige s'y adapte.</div> : (
+        <div class="chips" aria-label="Trous taraudés" data-testid="pair-holes">
+          {holes.map((h) => (
+            <button key={h.id} type="button" class={`chip${f.pair === h.id ? " on" : ""}`} data-testid={`pair-${h.id}`} onClick={() => pairThreadWithHole(f.id, h.id)}>{holeThreadInfo(h)!.label} · {featureLabel(h)}</button>
+          ))}
+        </div>
+      )}
+      {f.pair && holes.some((h) => h.id === f.pair) && <div class="hint" data-testid="pair-note">Adapté au trou choisi : pas, profil et diamètre de la tige (Ø{String(Math.round(D * 1000) / 1000).replace(".", ",")} mm). Modifiez le trou puis touchez-le de nouveau pour réadapter.</div>}
       <Segmented label="Profil" value={profile} options={(Object.keys(THREAD_PROFILES) as ThreadProfile[]).map((v) => ({ value: v, label: THREAD_PROFILES[v].label }))} onChange={(p) => upd({ ...f, profile: p })} testId="thread-profile" />
       {sizes.length > 0 && (
         <div class="chips" aria-label="Tailles normalisées" data-testid="thread-specs">

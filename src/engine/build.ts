@@ -7,7 +7,8 @@ import type {
   BoolMode, EdgeRef, ExtrudeFeature, FilletFeature, ChamferFeature, HoleFeature, PlaneDef,
   FaceRef, PatternFeature, PrimitiveFeature, ShellFeature, ThreadFeature, RevolveFeature, SketchFeature, Vec3,
 } from "../model/types";
-import { THREAD_PROFILES, threadDepth, threadSpec, type ThreadProfile } from "../model/threads";
+import { THREAD_PROFILES, threadDepth, type ThreadProfile } from "../model/threads";
+import { holeThreadInfo } from "../model/pairing";
 import { isWatertightShape } from "./mesh";
 import { analyzeProfile, orderProfile, type Loop } from "../sketch/profile";
 import { same } from "../sketch/geometry";
@@ -189,8 +190,8 @@ export function buildTapGroove(r: number, R: number, pitch: number, depth: numbe
 
 /** Cuts the helical thread of a tapped hole (feature `f`) into `prev`, which already has the plain bore. */
 export function cutHoleThread(prev: Shape3D, f: HoleFeature): Shape3D {
-  const spec = threadSpec(f.thread?.size);
-  if (!spec) throw new FeatureError("Taille de vis inconnue pour le filetage.");
+  const spec = holeThreadInfo(f);
+  if (!spec) throw new FeatureError(f.thread?.size === "custom" ? "Réglez le pas du filet." : "Taille de vis inconnue pour le filetage.");
   const pitch = spec.pitch;
   if (f.depth === null) throw new FeatureError("Un filetage hélicoïdal demande une profondeur (pas « à travers »).");
   const r = need(f.dia, "Le diamètre") / 2, R = spec.D / 2, depth = f.depth;

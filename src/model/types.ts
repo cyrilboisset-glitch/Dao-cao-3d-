@@ -134,7 +134,7 @@ export interface HoleFeature extends FeatureBase {
   cbDia: number;
   cbDepth: number;
   /** Set when the diameter came from a metric screw preset (label only: the diameter itself is stored in `dia`). */
-  thread?: { size: string; kind: "pass" | "tap"; /** Real helical thread cut in the hole (needs a depth). */ helical?: boolean };
+  thread?: { size: string; kind: "pass" | "tap"; /** Real helical thread cut in the hole (needs a depth). */ helical?: boolean; /** "custom": any hole diameter, the thread adapts to it (inner diameter = `dia`). */ pitch?: number; profile?: "iso" | "trap" | "acme" | "square" };
 }
 
 export interface FilletFeature extends FeatureBase {
@@ -203,6 +203,8 @@ export interface ThreadFeature extends FeatureBase {
   left?: boolean;
   /** Flank shape; undefined = ISO 60°. */
   profile?: "iso" | "trap" | "acme" | "square";
+  /** Id of the tapped hole this thread was adapted to. */
+  pair?: string;
 }
 
 export type Feature =

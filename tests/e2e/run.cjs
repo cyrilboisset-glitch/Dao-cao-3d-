@@ -1489,6 +1489,58 @@ endsolid c`);
       await settle(p);
     }
 
+    section("Filet adapté à un trou taraudé");
+    {
+      await click(p, "menu-btn");
+      await click(p, "menu-projects");
+      await click(p, "project-new");
+      await settle(p);
+      await click(p, "tool-shapes");
+      await click(p, "shape-box");
+      await settle(p);
+      await setParam(p, "p-w", 40); await setParam(p, "p-d", 30); await setParam(p, "p-h", 20);
+      await click(p, "edit-ok");
+      await settle(p);
+      const ht = await screenOf(p, [15, 10, 20]);
+      await p.mouse.click(ht.x, ht.y);
+      await p.waitForTimeout(250);
+      await click(p, "act-hole");
+      await settle(p);
+      await setParam(p, "p-dia", 9);
+      await click(p, "hole-custom-tap");
+      await p.waitForTimeout(300);
+      await setParam(p, "p-hpitch", 2);
+      await p.waitForFunction(() => !window.__app.computing, null, { timeout: 120000 });
+      const hm = await mesh(p);
+      check("trou Ø9 quelconque taraudé : le diamètre reste 9, filet taillé, pièce étanche",
+        await p.evaluate(() => { const f = window.__app.doc.features[1]; return f.dia === 9 && f.thread.size === "custom" && f.thread.pitch === 2; }) && hm && hm.watertight, hm && hm.volume);
+      check("note : la tige aura Ø11", (await p.locator(T("custom-tap-note")).innerText()).includes("Ø11"));
+      await click(p, "edit-ok");
+      await settle(p);
+      await click(p, "tool-shapes");
+      await click(p, "shape-cylinder");
+      await settle(p);
+      await setParam(p, "p-r", 8);
+      await setParam(p, "p-h", 12);
+      await click(p, "edit-ok");
+      await settle(p);
+      const rs = await screenOf(p, [2.7, -2.9, 26]);
+      await p.mouse.click(rs.x, rs.y);
+      await p.waitForTimeout(250);
+      check("tige à côté du trou : filet proposé", await p.locator(T("act-thread")).count() === 1);
+      await click(p, "act-thread");
+      await p.waitForFunction(() => !window.__app.computing, null, { timeout: 120000 });
+      check("le panneau propose d'adapter le filet à un trou", await p.locator(T("pair-holes")).count() === 1);
+      await p.locator(T("pair-holes") + " button").first().click();
+      await p.waitForFunction(() => !window.__app.computing, null, { timeout: 120000 });
+      const pm = await mesh(p);
+      check("appairage : pas 2, tige Ø11 (cylindre redimensionné), filet lié au trou",
+        await p.evaluate(() => { const fs = window.__app.doc.features; const t = fs.find((x) => x.kind === "thread"); const c = fs.find((x) => x.kind === "primitive" && x.id !== fs[0].id);
+          return !!t && !!c && t.pitch === 2 && Math.abs(t.r - 5.5) < 1e-9 && Math.abs(c.p.r - 5.5) < 1e-9 && t.pair === fs[1].id; }) && pm && pm.watertight, pm && pm.volume);
+      await click(p, "edit-ok");
+      await settle(p);
+    }
+
     // ---- robustness: refused operations and broken dependencies
     section("Robustesse : opérations refusées, dépendances cassées");
     await click(p, "menu-btn");
