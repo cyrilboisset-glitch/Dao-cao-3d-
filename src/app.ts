@@ -21,7 +21,7 @@ export interface Selection { faces: number[]; edges: number[] }
 export interface EditSession { featureId: string; isNew: boolean; base: DocumentModel }
 export interface SketchSession { featureId: string; isNew: boolean; base: DocumentModel; plane: PlaneDef }
 export interface MeasureState { mode: "distance" | "angle" | "box"; points: Vec3[] }
-export type DialogName = null | "projects" | "export" | "settings" | "help" | "views" | "shapes" | "planes" | "menu" | "variables" | "library";
+export type DialogName = null | "projects" | "export" | "settings" | "help" | "views" | "shapes" | "planes" | "menu" | "variables" | "library" | "tuto";
 export interface Toast { id: number; text: string; kind: "info" | "error" | "ok" }
 export type SaveState = "saved" | "saving" | "unsaved" | "error";
 
@@ -45,6 +45,8 @@ export interface AppState {
   ortho: boolean;
   showHistory: boolean;
   dialog: DialogName;
+  /** Glossary page shown (null = the list). */
+  tutoPage: string | null;
   toasts: Toast[];
   saveState: SaveState;
   settings: UserSettings;
@@ -72,7 +74,7 @@ export const state: AppState = {
   result: null, computing: false, engineReady: false, engineError: null, engineLoadMs: 0,
   selection: { faces: [], edges: [] }, tapAt: null, tapPoint: null,
   edit: null, sketch: null, measure: null,
-  ortho: false, showHistory: false, dialog: null, toasts: [], saveState: "saved",
+  ortho: false, showHistory: false, dialog: null, tutoPage: null, toasts: [], saveState: "saved",
   settings: { ...DEFAULT_SETTINGS }, projects: [], fitTick: 0, viewReq: null, canInstall: false, updateReady: false, reference: null,
 };
 
@@ -279,6 +281,11 @@ export function startHead(faceIndex: number, kind: HeadKind) {
 
 /** External thread on the length of a round rod (a complete cylindrical face). */
 /** ISO 965 fit for a new external thread: the chosen position and the extra clearance typed for this project's filament. */
+/** Opens the glossary, on a page (or on its list with null). */
+export function openTuto(id: string | null) {
+  set({ dialog: "tuto", tutoPage: id });
+}
+
 export function newThreadFit(): { pos: string; extra: number; pct: number } {
   return { pos: state.settings.threadFit?.ext ?? "g", extra: state.settings.clearances[state.doc.settings.filamentId]?.thread ?? 0, pct: state.settings.threadPct ?? 0.4 };
 }

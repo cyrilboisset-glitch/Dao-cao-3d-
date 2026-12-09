@@ -1,4 +1,5 @@
 // Sheets and dialogs: shapes, planes, views, menu, projects, export, filament/settings, help.
+import { TutoDialog } from "./Tuto";
 import { EXTERNAL_POSITIONS, INTERNAL_POSITIONS } from "../model/threads";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
@@ -33,6 +34,7 @@ export function Dialogs() {
     case "help": return <HelpDialog />;
     case "variables": return <VariablesDialog />;
     case "library": return <LibraryDialog />;
+    case "tuto": return <TutoDialog />;
     default: return null;
   }
 }
@@ -128,6 +130,7 @@ function MenuSheet() {
         {app.canInstall && (
           <button class="list-item row-i" onClick={() => { close(); void installApp(); }} data-testid="menu-install"><IDownload /><span><b>Installer l'application</b><small>Icône sur l'écran d'accueil, fonctionne hors ligne</small></span></button>
         )}
+        <button class="list-item row-i" onClick={() => set({ dialog: "tuto", tutoPage: null })} data-testid="menu-tuto"><IHelp /><span><b>Tutoriels et glossaire</b><small>Une page avec captures d'écran pour chaque fonction</small></span></button>
         <button class="list-item row-i" onClick={() => go("help")} data-testid="menu-help"><IHelp /><span><b>Aide</b><small>Gestes et raccourcis</small></span></button>
       </div>
     </Sheet>

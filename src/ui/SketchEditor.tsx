@@ -1,7 +1,7 @@
 // 2D sketch editor: its own canvas with pan/zoom, drawing tools, grid and point snapping,
 // editable dimensions, drag handles, 2D fillets, undo/redo. Touch, stylus and mouse.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { cancelSketch, finishSketch, sketchOfSession, state, toast, useApp } from "../app";
+import { cancelSketch, finishSketch, openTuto, sketchOfSession, state, toast, useApp } from "../app";
 import { evaluate } from "../model/expr";
 import { sketchBindKey, variableValues } from "../model/doc";
 import { pruneConstraints, refPoint, refSegMid, segmentCount, solveConstraints } from "../sketch/solver";
@@ -20,7 +20,7 @@ import { dist, round, sub } from "../sketch/geometry";
 import { Btn, ParamField, Sheet, Toggle, parseNum } from "./components";
 import { ConstraintsSheet, elementsOf } from "./ConstraintsSheet";
 import {
-  IArc, ICheck, ICircle, ICorner, IClose, IEllipse, IFit, IGrid, ILine, IMagnet, IPoly, IRect, IRedo, ISelect, ISettings, ITrash, IUndo,
+  IArc, ICheck, ICircle, ICorner, IClose, IEllipse, IFit, IGrid, IHelp, ILine, IMagnet, IPoly, IRect, IRedo, ISelect, ISettings, ITrash, IUndo,
 } from "./icons";
 
 type Tool = "select" | "line" | "rect" | "circle" | "arc" | "polygon" | "ellipse" | "corner";
@@ -792,6 +792,7 @@ export function SketchEditor() {
             {analysis.loops.length ? `${analysis.loops.length} contour${analysis.loops.length > 1 ? "s" : ""} fermé${analysis.loops.length > 1 ? "s" : ""}` : "Aucun contour fermé"}
           </span>
         </div>
+        <button class="icon-btn" onClick={() => openTuto("esquisse-plan")} aria-label="Aide sur l'esquisse" title="Aide sur l'esquisse" data-testid="sketch-help"><IHelp /></button>
         <Btn primary onClick={done} testId="sketch-done"><ICheck size={18} />Terminer</Btn>
       </header>
 

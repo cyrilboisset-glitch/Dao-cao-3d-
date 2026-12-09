@@ -1,7 +1,7 @@
 // Feature editors: one panel per operation, with live preview, numeric entry and OK / Cancel.
 import { useMemo, useRef } from "preact/hooks";
 import {
-  cancelEdit, commitEdit, currentEditStatus, deleteFeature, oppositeFaceRef, pairThreadWithHole, state, updateFeature, useApp,
+  cancelEdit, commitEdit, currentEditStatus, deleteFeature, oppositeFaceRef, openTuto, pairThreadWithHole, state, updateFeature, useApp,
 } from "../app";
 import type {
   BoolMode, ChamferFeature, PatternFeature, ShellFeature, ThreadFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, PrimitiveFeature, RevolveFeature, Vec3,
@@ -11,7 +11,8 @@ import { holeThreadInfo, tappedHoles } from "../model/pairing";
 import { EXTERNAL_POSITIONS, INTERNAL_POSITIONS, THREAD_PROFILES, THREAD_SPECS, externalShift, internalShift, isoDeviation, specsForDiameter, typedClearance, threadSpec, type ThreadProfile } from "../model/threads";
 import { MODE_LABEL, SHAPE_LABEL, featureLabel, planeFromFace } from "../model/doc";
 import { Btn, ParamField, Segmented, Toggle } from "./components";
-import { ICheck, IClose, ITrash, IWarn } from "./icons";
+import { ICheck, IClose, IHelp, ITrash, IWarn } from "./icons";
+import { TUTO_FOR_KIND } from "../tuto/pages";
 
 export function EditPanel() {
   const app = useApp();
@@ -36,6 +37,7 @@ export function EditPanel() {
     <aside class="panel edit-panel" data-testid="edit-panel" aria-label={`Réglages : ${featureLabel(f)}`}>
       <div class="panel-head">
         <h2>{session.isNew ? "" : "Modifier : "}{titleOf(f)}</h2>
+        <button class="icon-btn" onClick={() => openTuto(TUTO_FOR_KIND[f.kind === "primitive" ? f.shape : f.kind] ?? null)} aria-label="Aide sur cette fonction" title="Aide sur cette fonction" data-testid="edit-help"><IHelp /></button>
       </div>
       <div class="panel-body">
         {f.kind === "primitive" && <PrimitiveForm f={f} upd={upd} modeOptions={modeOptions} />}

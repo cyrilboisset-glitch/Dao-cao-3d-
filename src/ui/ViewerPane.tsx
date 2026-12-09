@@ -118,8 +118,11 @@ export function ViewerPane() {
     const x = Math.min(Math.max(app.tapAt.x - r.left, 8), r.width - 8);
     const y = Math.min(Math.max(app.tapAt.y - r.top, 8), r.height - 8);
     const flipUp = y > r.height * 0.55;
-    const flipLeft = x > r.width * 0.55;
-    return { left: `${x}px`, top: `${y}px`, transform: `translate(${flipLeft ? "-100%" : "0"}, ${flipUp ? "-100%" : "0"}) translate(${flipLeft ? "-14px" : "14px"}, ${flipUp ? "-14px" : "14px"})` };
+    // the menu is about 215 px wide: put it right of the tap, else left of it, else against the right edge — never off screen
+    const W = 215;
+    let left = x + 14;
+    if (left + W > r.width - 8) left = x - 14 - W >= 8 ? x - 14 - W : Math.max(8, r.width - 8 - W);
+    return { left: `${left}px`, top: `${y}px`, transform: `translate(0, ${flipUp ? "-100%" : "0"}) translate(0, ${flipUp ? "-14px" : "14px"})` };
   }, [app.tapAt]);
 
   const sel = app.selection;

@@ -1643,6 +1643,43 @@ endsolid c`);
     await settle(p);
     check("le filament du projet est conservé après rechargement", (await p.evaluate(() => window.__app.doc.settings.filamentId)) === "pla-cf");
 
+    section("Glossaire et tutoriels");
+    {
+      await click(p, "menu-btn");
+      await click(p, "menu-tuto");
+      await p.waitForSelector(T("tuto-dialog"));
+      const total = await p.locator(T("tuto-item")).count();
+      check("le glossaire liste toutes les pages (plus de 50)", total > 50);
+      await p.fill(T("tuto-search"), "filet");
+      await p.waitForTimeout(200);
+      const filtered = await p.locator(T("tuto-item")).count();
+      check("la recherche filtre la liste", filtered > 0 && filtered < total);
+      await p.locator(T("tuto-item")).first().click();
+      await p.waitForSelector(T("tuto-page"));
+      check("une page affiche des étapes et une capture", await p.locator(T("tuto-steps")).count() === 1 && await p.locator(T("tuto-shot")).count() >= 1);
+      const loaded = await p.evaluate(() => { const i = document.querySelector('[data-testid="tuto-shot"]'); return !!i && i.complete && i.naturalWidth > 100; });
+      check("la capture se charge (image réelle)", loaded);
+      const t1 = await p.locator(T("tuto-page")).innerText();
+      await p.locator(T("tuto-next")).click();
+      await p.waitForTimeout(200);
+      check("« suivant » change de page", (await p.locator(T("tuto-page")).innerText()) !== t1);
+      await p.locator(T("tuto-back")).click();
+      await p.waitForSelector(T("tuto-list"));
+      await p.keyboard.press("Escape");
+      await settle(p);
+      // "?" of an edit panel opens the matching page
+      await click(p, "tool-shapes");
+      await click(p, "shape-cylinder");
+      await settle(p);
+      await click(p, "edit-help");
+      await p.waitForSelector(T("tuto-page"));
+      check("le bouton ? d'un panneau ouvre la page du cylindre", (await p.locator(T("tuto-page")).innerText()).toLowerCase().includes("cylindre"));
+      await p.keyboard.press("Escape");
+      await settle(p);
+      if (await p.locator(T("edit-cancel")).count()) await click(p, "edit-cancel");
+      await settle(p);
+    }
+
     await ctx.close();
     await browser.close();
     browser = null;

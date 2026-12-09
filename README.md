@@ -145,3 +145,8 @@ Principes qui garantissent la fiabilité :
 
 `prototype/` : banc d'essai du moteur (vitesse, congé en direct, étanchéité). Conservé pour mesurer la tablette :
 `cd prototype && npm install && npm run dev`, puis « Lancer le test complet » et « Copier le rapport ».
+
+## Glossaire et tutoriels
+
+Menu → **Tutoriels et glossaire** : une page par fonction (étapes, astuces, captures d'écran), avec recherche et catégories. Le bouton **?** des panneaux d'édition et de l'esquisse ouvre directement la page concernée.
+Les pages sont dans `src/tuto/pages.ts`. Les captures (`src/tuto/img/*.jpg`) sont générées depuis l'application compilée : `npm run build && NODE_PATH=$(npm root -g) node tests/shots/make.cjs`.
