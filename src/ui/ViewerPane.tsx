@@ -4,9 +4,9 @@ import {
   useApp, type MeasureState,
 } from "../app";
 import { Viewer, type PickResult, type SketchLines, type SnapResult } from "./viewer";
-import { tangentChain, angleAt, distance3, sketchPlaneForFace } from "../model/topology";
+import { tangentChain, angleAt, distance3, hasCircleOutline, sketchPlaneForFace } from "../model/topology";
 import { usedSketches } from "../model/doc";
-import { boreFace, circleFace, rodFace } from "../model/rodparts";
+import { boreFace, circleFace, rodFace, roundFaceCentre } from "../model/rodparts";
 import { entityPaths } from "../sketch/entities";
 import type { Vec3 } from "../model/types";
 import { Btn } from "./components";
@@ -156,7 +156,11 @@ export function ViewerPane() {
           {faceInfo?.type === "PLANE" && !sel.edges.length && (
             <button role="menuitem" onClick={() => {
               if (!faceInfo.normal || !state.tapPoint) return;
-              openSketch(sketchPlaneForFace(mesh!, sel.faces[0], state.tapPoint));
+              const plane = sketchPlaneForFace(mesh!, sel.faces[0], state.tapPoint);
+              // a round face (even with a thread cut into its edge) is centred on its circle whatever its edges look like
+              // (only when the outline's circle edges did not already give the exact centre)
+              const c = hasCircleOutline(mesh!, sel.faces[0]) ? null : roundFaceCentre(mesh!, sel.faces[0]);
+              openSketch(c ? { ...plane, origin: c } : plane);
             }} data-testid="act-sketch-face"><ISketch />Esquisse sur la face</button>
           )}
           {(sel.edges.length > 0 || faceInfo) && (

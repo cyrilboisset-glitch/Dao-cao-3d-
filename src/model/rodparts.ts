@@ -62,6 +62,101 @@ export function rodFace(mesh: MeshResult, i: number): Rod | null {
   return { axis: AX[a], centre, r: w1 / 2, min: min[a], max: max[a] };
 }
 
+/**
+ * Centre of a planar face whose outline is round (a full circle, or a circle with a thread cut into its edge), from the face's own vertices:
+ * a least-squares circle through the outermost points. Null when the face is not round (rectangle, hexagon, free shape).
+ */
+export function roundFaceCentre(mesh: MeshResult, i: number): Vec3 | null {
+  const f = mesh.faces[i];
+  if (!f || f.type !== "PLANE" || !f.normal) return null;
+  const n = f.normal;
+  const len = Math.hypot(n[0], n[1], n[2]);
+  if (len < 1e-9) return null;
+  const nn: Vec3 = [n[0] / len, n[1] / len, n[2] / len];
+  const ref: Vec3 = Math.abs(nn[2]) > 0.9 ? [0, 1, 0] : [0, 0, 1];
+  let u: Vec3 = [ref[1] * nn[2] - ref[2] * nn[1], ref[2] * nn[0] - ref[0] * nn[2], ref[0] * nn[1] - ref[1] * nn[0]];
+  const ul = Math.hypot(u[0], u[1], u[2]);
+  u = [u[0] / ul, u[1] / ul, u[2] / ul];
+  const v: Vec3 = [nn[1] * u[2] - nn[2] * u[1], nn[2] * u[0] - nn[0] * u[2], nn[0] * u[1] - nn[1] * u[0]];
+  const { verts } = faceBox(mesh, i);
+  if (verts.length < 12) return null;
+  const p0 = verts[0];
+  const pts = verts.map((p) => { const d: Vec3 = [p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]]; return [d[0] * u[0] + d[1] * u[1] + d[2] * u[2], d[0] * v[0] + d[1] * v[1] + d[2] * v[2]] as [number, number]; });
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const w1 = x1 - x0, w2 = y1 - y0;
+  if (w1 < 1e-6 || Math.abs(w1 - w2) > 0.04 * Math.max(w1, w2)) return null;
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const far = Math.max(...pts.map(([x, y]) => Math.hypot(x - cx, y - cy)));
+  if (far > 0.5 * Math.max(w1, w2) * 1.04) return null; // corners stick out: a square, not a circle
+  // A round rod end: the cylinders along the same axis just behind this face give the axis exactly, even when a thread bites into the rim
+  // (the crest of a thread is cut into many narrow cylindrical strips; together they span the full turn).
+  const ai = nn.findIndex((c) => Math.abs(c) > 0.9999);
+  if (ai >= 0) {
+    const wpl = p0[ai];
+    const rimR = 0.5 * Math.max(w1, w2);
+    const [pa, pb] = [0, 1, 2].filter((q) => q !== ai);
+    const mx = [Infinity, -Infinity, Infinity, -Infinity];
+    let used = 0;
+    for (let k = 0; k < mesh.faces.length; k++) {
+      if (mesh.faces[k].type !== "CYLINDRE") continue;
+      const rf = rodFace(mesh, k);
+      if (!rf || rf.axis !== AX[ai] || rf.r < 0.95 * rimR || rf.r > 1.15 * rimR) continue;
+      if (rf.min > wpl + 1e-3 || rf.max < wpl - 2 * rimR) continue; // behind this face, and close to it
+      const fb = faceBox(mesh, k);
+      mx[0] = Math.min(mx[0], fb.min[pa]); mx[1] = Math.max(mx[1], fb.max[pa]); mx[2] = Math.min(mx[2], fb.min[pb]); mx[3] = Math.max(mx[3], fb.max[pb]);
+      used++;
+    }
+    if (used) {
+      const ctr: Vec3 = [0, 0, 0];
+      ctr[ai] = wpl; ctr[pa] = (mx[0] + mx[1]) / 2; ctr[pb] = (mx[2] + mx[3]) / 2;
+      const midA = (Math.min(...verts.map((q) => q[pa])) + Math.max(...verts.map((q) => q[pa]))) / 2;
+      const midB = (Math.min(...verts.map((q) => q[pb])) + Math.max(...verts.map((q) => q[pb]))) / 2;
+      const circle = Math.abs(mx[1] - mx[0] - (mx[3] - mx[2])) < 0.02 * rimR && Math.hypot(ctr[pa] - midA, ctr[pb] - midB) < 0.15 * rimR;
+      if (circle) return [Math.round(ctr[0] * 1e4) / 1e4, Math.round(ctr[1] * 1e4) / 1e4, Math.round(ctr[2] * 1e4) / 1e4];
+    }
+  }
+  // Smallest circle enclosing every vertex: the crest of a thread (or the plain edge) lies on it even when a groove bites into part of the rim.
+  const mec = minEnclosingCircle(pts);
+  if (!mec) return null;
+  const [a, b, rad] = mec;
+  if (Math.abs(rad - 0.5 * Math.max(w1, w2)) > 0.05 * rad || Math.hypot(a - cx, b - cy) > 0.08 * rad) return null;
+  const r4 = (q: number) => Math.round(q * 1e4) / 1e4;
+  return [r4(p0[0] + a * u[0] + b * v[0]), r4(p0[1] + a * u[1] + b * v[1]), r4(p0[2] + a * u[2] + b * v[2])];
+}
+
+type P2 = [number, number];
+const circ2 = (p: P2, q: P2): [number, number, number] => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, Math.hypot(p[0] - q[0], p[1] - q[1]) / 2];
+function circ3(p: P2, q: P2, r: P2): [number, number, number] | null {
+  const d = 2 * (p[0] * (q[1] - r[1]) + q[0] * (r[1] - p[1]) + r[0] * (p[1] - q[1]));
+  if (Math.abs(d) < 1e-12) return null;
+  const p2 = p[0] * p[0] + p[1] * p[1], q2 = q[0] * q[0] + q[1] * q[1], r2 = r[0] * r[0] + r[1] * r[1];
+  const x = (p2 * (q[1] - r[1]) + q2 * (r[1] - p[1]) + r2 * (p[1] - q[1])) / d;
+  const y = (p2 * (r[0] - q[0]) + q2 * (p[0] - r[0]) + r2 * (q[0] - p[0])) / d;
+  return [x, y, Math.hypot(p[0] - x, p[1] - y)];
+}
+/** Welzl's smallest enclosing circle (iterative form), points in a fixed pseudo-random order. */
+function minEnclosingCircle(src: P2[]): [number, number, number] | null {
+  const pts = src.map((p, i) => ({ p, k: Math.sin(i * 12.9898) * 43758.5453 % 1 })).sort((u, v) => u.k - v.k).map((e) => e.p);
+  if (!pts.length) return null;
+  const inside = (c: [number, number, number], p: P2) => Math.hypot(p[0] - c[0], p[1] - c[1]) <= c[2] * (1 + 1e-9) + 1e-9;
+  let c: [number, number, number] = [pts[0][0], pts[0][1], 0];
+  for (let i = 1; i < pts.length; i++) {
+    if (inside(c, pts[i])) continue;
+    c = [pts[i][0], pts[i][1], 0];
+    for (let j = 0; j < i; j++) {
+      if (inside(c, pts[j])) continue;
+      c = circ2(pts[i], pts[j]);
+      for (let k = 0; k < j; k++) {
+        if (inside(c, pts[k])) continue;
+        const t = circ3(pts[i], pts[j], pts[k]);
+        if (t) c = t;
+      }
+    }
+  }
+  return c;
+}
+
 export interface Bore { axis: Axis; centre: Vec3; r: number; min: number; max: number }
 
 /** A complete cylindrical face seen from inside (a bore: the wall of a hole), axis along x, y or z. */

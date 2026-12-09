@@ -67,6 +67,12 @@ const r9 = (v: V3): V3 => v.map((x) => Math.round(x * 1e9) / 1e9) as V3;
  *    so that the rectangle lies in the positive quadrant;
  *  - any other face: the tapped point.
  */
+/** True when every edge of the face is a full circle: `sketchPlaneForFace` then centres the plane exactly on the (outer) circle. */
+export function hasCircleOutline(mesh: { faces: { edges: number[] }[]; edges: { type: string; a: V3; b: V3 }[] }, faceIndex: number): boolean {
+  const edges = (mesh.faces[faceIndex]?.edges ?? []).map((i) => mesh.edges[i]).filter(Boolean);
+  return edges.length > 0 && edges.every((e) => e.type === "CIRCLE" && v3len(v3sub(e.a, e.b)) < 1e-6);
+}
+
 export function sketchPlaneForFace(
   mesh: { faces: { normal?: V3; edges: number[] }[]; edges: { type: string; length: number; a: V3; b: V3; mid: V3 }[] },
   faceIndex: number,

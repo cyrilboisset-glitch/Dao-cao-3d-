@@ -1467,6 +1467,17 @@ endsolid c`);
         check("esquisse sur l'extrémité du cylindre : plan horizontal à z = 12, origine au centre du cercle", !!pl && Math.abs(pl.origin[2] - 12) < 1e-6 && Math.abs(pl.origin[0]) < 1e-3 && Math.abs(pl.origin[1]) < 1e-3);
         await click(p, "sketch-cancel");
         await settle(p);
+        // tapped away from the centre: the plane must still be centred on the circle
+        const off = await screenOf(p, [3, 2, 12]);
+        await p.mouse.click(off.x, off.y); await p.waitForTimeout(300);
+        if (await p.locator(T("act-sketch-face")).count() === 0) { await p.mouse.click(off.x, off.y); await p.waitForTimeout(300); }
+        await click(p, "act-sketch-face");
+        await p.waitForSelector(T("sketch-editor"));
+        await p.waitForTimeout(400);
+        const pl2 = await p.evaluate(() => window.__app.sketch && window.__app.sketch.plane);
+        check("face ronde touchée hors du centre : le plan est quand même centré sur le cercle", !!pl2 && Math.abs(pl2.origin[0]) < 0.05 && Math.abs(pl2.origin[1]) < 0.05 && Math.abs(pl2.origin[2] - 12) < 1e-6, JSON.stringify(pl2 && pl2.origin));
+        await click(p, "sketch-cancel");
+        await settle(p);
         await p.waitForTimeout(600);
         for (let i = 0; i < 3 && !(await p.locator(T("act-head-hexfemale")).count()); i++) {
           const t2 = await screenOf(p, [0, 0, 12]);
@@ -1744,6 +1755,7 @@ endsolid c`);
       await p.locator(T("tuto-item")).first().click();
       await p.waitForSelector(T("tuto-page"));
       check("une page affiche des étapes et une capture", await p.locator(T("tuto-steps")).count() === 1 && await p.locator(T("tuto-shot")).count() >= 1);
+      await p.waitForFunction(() => { const i = document.querySelector('[data-testid="tuto-shot"]'); return !!i && i.complete && i.naturalWidth > 100; }, null, { timeout: 8000 }).catch(() => {});
       const loaded = await p.evaluate(() => { const i = document.querySelector('[data-testid="tuto-shot"]'); return !!i && i.complete && i.naturalWidth > 100; });
       check("la capture se charge (image réelle)", loaded);
       const t1 = await p.locator(T("tuto-page")).innerText();
