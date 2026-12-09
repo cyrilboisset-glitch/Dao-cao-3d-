@@ -87,6 +87,8 @@ export interface PrimitiveFeature extends FeatureBase {
   /** Axis of cylinders and cones. */
   axis: Axis;
   mode: BoolMode;
+  /** Threaded rod (screw): ISO 965 position and extra diametral clearance, as for ThreadFeature. */
+  fit?: { pos: string; extra: number };
 }
 
 export interface SketchFeature extends FeatureBase {
@@ -134,7 +136,7 @@ export interface HoleFeature extends FeatureBase {
   cbDia: number;
   cbDepth: number;
   /** Set when the diameter came from a metric screw preset (label only: the diameter itself is stored in `dia`). */
-  thread?: { size: string; kind: "pass" | "tap"; /** Real helical thread cut in the hole (needs a depth). */ helical?: boolean; /** "custom": any hole diameter, the thread adapts to it (inner diameter = `dia`). */ pitch?: number; profile?: "iso" | "trap" | "acme" | "square" };
+  thread?: { size: string; kind: "pass" | "tap"; /** Real helical thread cut in the hole (needs a depth). */ helical?: boolean; /** "custom": any hole diameter, the thread adapts to it (inner diameter = `dia`). */ pitch?: number; profile?: "iso" | "trap" | "acme" | "square"; /** ISO 965 position of the internal thread (G = positive allowance, H = none). */ fitPos?: string };
 }
 
 export interface FilletFeature extends FeatureBase {
@@ -205,6 +207,8 @@ export interface ThreadFeature extends FeatureBase {
   profile?: "iso" | "trap" | "acme" | "square";
   /** Id of the tapped hole this thread was adapted to. */
   pair?: string;
+  /** ISO 965 tolerance position of the external thread (h = no allowance) and the extra diametral clearance typed by the user. */
+  fit?: { pos: string; extra: number };
 }
 
 export type Feature =

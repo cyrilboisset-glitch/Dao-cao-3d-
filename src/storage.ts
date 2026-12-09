@@ -15,11 +15,13 @@ export interface UserSettings {
   lastFilamentId: string | null;
   customFilaments: FilamentProfile[];
   stlTolerance: number;
+  /** ISO 965 tolerance positions used for new threads: external (h g f e) and internal (H G). */
+  threadFit: { ext: string; int: string };
   /** Per filament id: user-typed clearances in mm ("pass" = screw clearance hole, "tap" = tapped-hole correction). Never pre-filled. */
   clearances: Record<string, Record<string, number>>;
 }
 export const DEFAULT_SETTINGS: UserSettings = {
-  lastProjectId: null, openProjects: [], favorites: DEFAULT_FAVORITES, lastFilamentId: null, customFilaments: [], stlTolerance: 0.05, clearances: {},
+  lastProjectId: null, openProjects: [], favorites: DEFAULT_FAVORITES, lastFilamentId: null, customFilaments: [], stlTolerance: 0.05, threadFit: { ext: "g", int: "H" }, clearances: {},
 };
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;

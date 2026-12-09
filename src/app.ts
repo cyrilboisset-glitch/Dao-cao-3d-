@@ -190,6 +190,7 @@ function addAndEdit(f: Feature) {
 export function startPrimitive(shape: PrimitiveShape) {
   if (state.edit || state.sketch) return;
   const f = defaultPrimitive(shape, !!state.result?.mesh);
+  if (shape === "screw") f.fit = newThreadFit();
   // Smart default: a new shape on an existing part is added to it, sitting on its top.
   const mesh = state.result?.mesh;
   if (mesh?.bbox) {
@@ -277,12 +278,17 @@ export function startHead(faceIndex: number, kind: HeadKind) {
 }
 
 /** External thread on the length of a round rod (a complete cylindrical face). */
+/** ISO 965 fit for a new external thread: the chosen position and the extra clearance typed for this project's filament. */
+export function newThreadFit(): { pos: string; extra: number } {
+  return { pos: state.settings.threadFit?.ext ?? "g", extra: state.settings.clearances[state.doc.settings.filamentId]?.thread ?? 0 };
+}
+
 export function startThread(faceIndex: number) {
   if (state.edit || state.sketch) return;
   const mesh = state.result?.mesh;
   const rod = mesh ? rodFace(mesh, faceIndex) : null;
   if (!rod) return toast("Choisissez la partie en longueur d'une tige ronde entière (cylindre aligné sur X, Y ou Z).", "error");
-  addAndEdit(threadFeature(rod, state.tapPoint));
+  addAndEdit({ ...threadFeature(rod, state.tapPoint), fit: newThreadFit() });
 }
 
 export function startShell(faceIndex: number) {

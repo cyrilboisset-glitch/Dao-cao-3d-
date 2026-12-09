@@ -1,4 +1,5 @@
 // Sheets and dialogs: shapes, planes, views, menu, projects, export, filament/settings, help.
+import { EXTERNAL_POSITIONS, INTERNAL_POSITIONS } from "../model/threads";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   closeProject, duplicateProject, engine, openIds, installApp, exportProjectText, importProjectText, newProject, openProject, openSketch, removeProject, requestView,
@@ -342,7 +343,7 @@ function SettingsDialog() {
           Aucune valeur n'est inventée : les jeux restent à 0 tant que vous n'avez pas imprimé une pièce d'essai. Saisissez ici ce que votre test donne ; ils s'ajoutent au diamètre quand vous choisissez une vis M3…M12 dans un trou.
         </p>
         <div class="row wrap">
-          {([["pass", "Jeu de passage (mm)"], ["tap", "Correction taraudage (mm)"]] as const).map(([k, label]) => (
+          {([["pass", "Jeu de passage (mm)"], ["tap", "Correction taraudage (mm)"], ["thread", "Jeu en plus des filets (mm, sur le diamètre)"]] as const).map(([k, label]) => (
             <label class="clearance" key={k}>
               <span>{label}</span>
               <input type="text" inputMode="decimal" placeholder="0" data-testid={`clearance-${k}`} aria-label={label}
@@ -355,6 +356,24 @@ function SettingsDialog() {
                   void saveSettings({ clearances }).then((s) => set({ settings: s }));
                 }} />
             </label>
+          ))}
+        </div>
+        <h3>Filets : jeu selon ISO 965</h3>
+        <p class="hint" data-testid="threadfit-note">
+          Le jeu de base d'un filet vient de l'écart fondamental de la norme ISO 965-1 : filet extérieur h (aucun), g, f ou e ; filet intérieur H (aucun) ou G. Position g au pas P : 15 + 11 P µm sur le diamètre (au pas 1 : 0,026 mm). Les positions f et e sont des approximations de la norme. Ces écarts sont bien plus petits que la précision d'une imprimante : ajoutez le jeu mesuré sur votre pièce d'essai avec « Jeu en plus des filets » (il s'ajoute au filet extérieur, la tige).
+        </p>
+        <div class="seg-label">Filet extérieur (tige, vis)</div>
+        <div class="chips" data-testid="threadfit-ext">
+          {EXTERNAL_POSITIONS.map((pos) => (
+            <button key={pos} type="button" class={`chip${(app.settings.threadFit?.ext ?? "g") === pos ? " on" : ""}`} data-testid={`threadfit-ext-${pos}`}
+              onClick={() => void saveSettings({ threadFit: { ext: pos, int: app.settings.threadFit?.int ?? "H" } }).then((s) => set({ settings: s }))}>{pos}</button>
+          ))}
+        </div>
+        <div class="seg-label">Filet intérieur (trou taraudé)</div>
+        <div class="chips" data-testid="threadfit-int">
+          {INTERNAL_POSITIONS.map((pos) => (
+            <button key={pos} type="button" class={`chip${(app.settings.threadFit?.int ?? "H") === pos ? " on" : ""}`} data-testid={`threadfit-int-${pos}`}
+              onClick={() => void saveSettings({ threadFit: { ext: app.settings.threadFit?.ext ?? "g", int: pos } }).then((s) => set({ settings: s }))}>{pos}</button>
           ))}
         </div>
       </section>

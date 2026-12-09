@@ -75,3 +75,26 @@ export const specsForDiameter = (D: number): ThreadSpec[] => THREAD_SPECS.filter
 
 /** Depth of the thread for a profile and pitch. */
 export const threadDepth = (profile: ThreadProfile | undefined, pitch: number) => THREAD_PROFILES[profile ?? "iso"].depth * pitch;
+
+/**
+ * ISO 965-1 fundamental deviations (µm on the diameter), from the pitch P in mm.
+ * - g (external, es) and G (internal, EI): 15 + 11 P, checked against published tables (P 0.8 → 24, P 1 → 26).
+ * - h and H: 0.
+ * - f and e (external): 30 + 11 P and 50 + 11 P. These are approximations: the published tables round differently
+ *   (P 1 → f 40, e 60, i.e. 1 µm off), which is far below what an FDM printer reproduces.
+ * ISO 965 covers ISO 60° metric threads; for the other profiles (UNC, Tr, ACME, square) the same formulas are used by analogy.
+ */
+export const EXTERNAL_POSITIONS = ["h", "g", "f", "e"] as const;
+export const INTERNAL_POSITIONS = ["H", "G"] as const;
+
+export function isoDeviation(pos: string | undefined, pitch: number): number {
+  const base = pos === "g" || pos === "G" ? 15 : pos === "f" ? 30 : pos === "e" ? 50 : null;
+  return base === null ? 0 : (base + 11 * pitch) / 1000;
+}
+
+/** Radial shift (mm) of an external thread's profile towards the axis: half of the ISO deviation plus the typed clearance. */
+export const externalShift = (fit: { pos: string; extra: number } | undefined, pitch: number): number =>
+  Math.max(0, isoDeviation(fit?.pos, pitch) + Math.max(0, fit?.extra ?? 0)) / 2;
+
+/** Radial shift (mm) of an internal thread's profile away from the axis (position G; H gives 0). */
+export const internalShift = (pos: string | undefined, pitch: number): number => isoDeviation(pos, pitch) / 2;

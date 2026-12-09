@@ -1477,6 +1477,8 @@ endsolid c`);
       const minor = 5 - 0.61343 * 1.5;
       check("filet : pas M10 reconnu (1,5 mm)", await p.evaluate(() => { const f = window.__app.doc.features.find((x) => x.kind === "thread"); return !!f && Math.abs(f.pitch - 1.5) < 1e-9; }));
       check("filet : volume entre l'âme et la tige lisse, étanche", th && th.watertight && th.volume < Math.PI * 5 * 5 * 12 - 1 && th.volume > Math.PI * minor * minor * 12, th && th.volume);
+      check("filet : jeu ISO 965 proposé, position g par défaut",
+        await p.locator(T("thread-fit-pos")).count() === 1 && await p.evaluate(() => { const f = window.__app.doc.features.find((x) => x.kind === "thread"); return !!f && !!f.fit && f.fit.pos === "g"; }));
       // wide profiles: the chips of the standard sizes of this diameter and the profile selector
       check("filet : tailles normalisées M10 et Tr10×2 proposées, profils au choix",
         await p.locator(T("thread-spec-M10")).count() === 1 && await p.locator(T("thread-spec-Tr10x2")).count() === 1 && await p.locator(T("thread-profile")).count() === 1);
@@ -1537,6 +1539,15 @@ endsolid c`);
       check("appairage : pas 2, tige Ø11 (cylindre redimensionné), filet lié au trou",
         await p.evaluate(() => { const fs = window.__app.doc.features; const t = fs.find((x) => x.kind === "thread"); const c = fs.find((x) => x.kind === "primitive" && x.id !== fs[0].id);
           return !!t && !!c && t.pitch === 2 && Math.abs(t.r - 5.5) < 1e-9 && Math.abs(c.p.r - 5.5) < 1e-9 && t.pair === fs[1].id; }) && pm && pm.watertight, pm && pm.volume);
+      await click(p, "menu-btn");
+      await click(p, "menu-settings");
+      check("réglages : jeux ISO 965 (positions extérieure et intérieure)", await p.locator(T("threadfit-ext-g")).count() === 1 && await p.locator(T("threadfit-int-H")).count() === 1);
+      await click(p, "threadfit-ext-f");
+      await p.waitForTimeout(300);
+      check("position f choisie et conservée", await p.evaluate(() => window.__app.settings.threadFit.ext === "f"));
+      await click(p, "threadfit-ext-g");
+      await p.waitForTimeout(300);
+      await p.keyboard.press("Escape");
       await click(p, "edit-ok");
       await settle(p);
     }

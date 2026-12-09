@@ -164,3 +164,58 @@ describe("rod measured on the mesh", () => {
     expect(r.changed).toHaveLength(2);
   });
 });
+
+import { externalShift, internalShift, isoDeviation } from "../src/model/threads";
+
+describe("ISO 965 clearance of threads", () => {
+  it("fundamental deviations follow the ISO 965-1 formulas", () => {
+    expect(isoDeviation("g", 1)).toBeCloseTo(0.026, 6);
+    expect(isoDeviation("g", 0.8)).toBeCloseTo(0.0238, 6);
+    expect(isoDeviation("G", 1.5)).toBeCloseTo(0.0315, 6);
+    expect(isoDeviation("h", 2)).toBe(0);
+    expect(isoDeviation("H", 2)).toBe(0);
+    expect(isoDeviation(undefined, 2)).toBe(0);
+    expect(isoDeviation("e", 1)).toBeGreaterThan(isoDeviation("f", 1));
+    expect(isoDeviation("f", 1)).toBeGreaterThan(isoDeviation("g", 1));
+  });
+  it("shifts are half the diametral clearance; the typed clearance only goes on external threads", () => {
+    expect(externalShift({ pos: "g", extra: 0.2 }, 1)).toBeCloseTo((0.026 + 0.2) / 2, 6);
+    expect(externalShift(undefined, 1)).toBe(0);
+    expect(internalShift("G", 1)).toBeCloseTo(0.013, 6);
+    expect(internalShift("H", 1)).toBe(0);
+  });
+
+  const rod = cyl(10, 24);
+  const th = (fit?: { pos: string; extra: number }): ThreadFeature => ({ id: "t1", kind: "thread", point: [0, 0, 0], dir: [0, 0, 1], r: 10, pitch: 3, length: 24, offset: 0, rodLen: 24, profile: "trap", fit });
+  it("a typed clearance lowers the crests and removes more material; no clearance leaves the rod's radius", () => {
+    const a = run([rod, th()]).res;
+    const b = run([rod, th({ pos: "g", extra: 0.4 })]).res;
+    expect(a.statuses.t1.ok, a.statuses.t1.message).toBe(true);
+    expect(b.statuses.t1.ok, b.statuses.t1.message).toBe(true);
+    expect(b.mesh!.watertight).toBe(true);
+    expect(a.mesh!.bbox!.max[0]).toBeCloseTo(10, 2);
+    const s = (0.048 + 0.4) / 2; // g at P 3: 15 + 33 = 48 µm
+    expect(b.mesh!.bbox!.max[0]).toBeCloseTo(10 - s, 2);
+    expect(b.mesh!.volume).toBeLessThan(a.mesh!.volume - 20);
+  }, 180000);
+
+  it("the threaded rod primitive gets a smaller major diameter with clearance", () => {
+    const screw = (fit?: { pos: string; extra: number }) => ({ id: "s1", kind: "primitive" as const, shape: "screw" as const, p: { r: 5, h: 14, pitch: 1.5 }, pos: [0, 0, 0] as [number, number, number], axis: "z" as const, mode: "union" as const, fit });
+    const a = run([screw()]).res;
+    const b = run([screw({ pos: "g", extra: 0.3 })]).res;
+    expect(b.statuses.s1.ok, b.statuses.s1.message).toBe(true);
+    expect(b.mesh!.watertight).toBe(true);
+    const s = (0.0315 + 0.3) / 2;
+    expect(a.mesh!.bbox!.max[0]).toBeCloseTo(5, 1);
+    expect(b.mesh!.bbox!.max[0]).toBeCloseTo(5 - s, 1);
+    expect(b.mesh!.volume).toBeLessThan(a.mesh!.volume);
+  }, 180000);
+
+  it("position G on a tapped hole opens the groove outwards", () => {
+    const hole = (fitPos?: string) => ({ id: "h1", kind: "hole" as const, point: [0, 0, 20] as [number, number, number], normal: [0, 0, 1] as [number, number, number], dia: 9, depth: 12, type: "simple" as const, cbDia: 10, cbDepth: 3, thread: { size: "custom", kind: "tap" as const, helical: true, pitch: 3, profile: "trap" as const, fitPos } });
+    const a = run([box(40, 40, 20), hole("H")]).res;
+    const b = run([box(40, 40, 20), hole("G")]).res;
+    expect(b.statuses.h1.ok, b.statuses.h1.message).toBe(true);
+    expect(b.mesh!.volume).toBeLessThan(a.mesh!.volume); // G removes slightly more
+  }, 180000);
+});
