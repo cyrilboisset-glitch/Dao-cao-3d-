@@ -9,6 +9,8 @@ const DB_VERSION = 1;
 export interface ProjectSummary { id: string; name: string; updatedAt: number; featureCount: number }
 export interface UserSettings {
   lastProjectId: string | null;
+  /** Projects open in parallel (tabs), in order. */
+  openProjects: string[];
   favorites: string[];
   lastFilamentId: string | null;
   customFilaments: FilamentProfile[];
@@ -17,7 +19,7 @@ export interface UserSettings {
   clearances: Record<string, Record<string, number>>;
 }
 export const DEFAULT_SETTINGS: UserSettings = {
-  lastProjectId: null, favorites: DEFAULT_FAVORITES, lastFilamentId: null, customFilaments: [], stlTolerance: 0.05, clearances: {},
+  lastProjectId: null, openProjects: [], favorites: DEFAULT_FAVORITES, lastFilamentId: null, customFilaments: [], stlTolerance: 0.05, clearances: {},
 };
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;

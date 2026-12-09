@@ -1,7 +1,7 @@
 // Sheets and dialogs: shapes, planes, views, menu, projects, export, filament/settings, help.
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
-  duplicateProject, engine, installApp, exportProjectText, importProjectText, newProject, openProject, openSketch, removeProject, requestView,
+  closeProject, duplicateProject, engine, openIds, installApp, exportProjectText, importProjectText, newProject, openProject, openSketch, removeProject, requestView,
   set, setFilament, addLibraryPart, importReference, clearReference, setVariables, variableUses, startPrimitive, state, toast, useApp, type ViewName, refreshProjects,
 } from "../app";
 import { PLANES } from "../model/doc";
@@ -12,7 +12,7 @@ import { DEFAULT_FILAMENTS, PRINTERS, type FilamentProfile } from "../model/prof
 import { saveSettings } from "../storage";
 import { Btn, Sheet } from "./components";
 import {
-  IVar, ICamera, ICone, ICopy, ICube, ICylinder, IDownload, IFolder, IHelp, IPlus, ISettings, ISphere, IStar, ITrash, IUpload, IWarn, ICheck,
+  IVar, IClose, ICamera, ICone, ICopy, ICube, ICylinder, IDownload, IFolder, IHelp, IPlus, ISettings, ISphere, IStar, ITrash, IUpload, IWarn, ICheck,
 } from "./icons";
 import { viewerInstance } from "./ViewerPane";
 
@@ -90,11 +90,36 @@ function ViewsSheet() {
 
 function MenuSheet() {
   const app = useApp();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  useEffect(() => { void refreshProjects(); }, []);
   const go = (d: "projects" | "export" | "settings" | "help" | "variables" | "library") => set({ dialog: d });
   return (
     <Sheet title="Menu" onClose={close} testId="menu-sheet">
+      <div class="seg-label">Projets ouverts</div>
+      <div class="list" data-testid="open-projects">
+        {openIds().map((id) => {
+          const name = id === app.doc.id ? app.doc.name : app.projects.find((p) => p.id === id)?.name ?? "Projet";
+          return (
+            <button key={id} class={`list-item row-i${id === app.doc.id ? " current" : ""}`} onClick={() => { close(); void openProject(id); }} data-testid="open-project" aria-current={id === app.doc.id ? "true" : undefined}>
+              <IFolder /><span><b>{name}</b><small>{id === app.doc.id ? "Projet en cours" : "Ouvert en parallèle : toucher pour y passer"}</small></span>
+            </button>
+          );
+        })}
+      </div>
+      <div class="row wrap">
+        <Btn primary onClick={() => { close(); void newProject(); }} testId="menu-new-project"><IPlus size={18} />Nouveau projet</Btn>
+        <Btn onClick={() => { close(); void closeProject(); }} testId="menu-close-project"><IClose size={18} />Fermer ce projet</Btn>
+        {confirmDelete ? (
+          <>
+            <Btn danger onClick={() => { close(); void removeProject(app.doc.id); }} testId="menu-delete-project-confirm">Supprimer « {app.doc.name} » définitivement</Btn>
+            <Btn onClick={() => setConfirmDelete(false)}>Non</Btn>
+          </>
+        ) : (
+          <Btn danger onClick={() => setConfirmDelete(true)} testId="menu-delete-project"><ITrash size={18} />Supprimer ce projet</Btn>
+        )}
+      </div>
       <div class="list">
-        <button class="list-item row-i" onClick={() => go("projects")} data-testid="menu-projects"><IFolder /><span><b>Projets</b><small>Ouvrir, créer, dupliquer, supprimer</small></span></button>
+        <button class="list-item row-i" onClick={() => go("projects")} data-testid="menu-projects"><IFolder /><span><b>Projets</b><small>Tous les projets enregistrés : ouvrir, dupliquer, importer</small></span></button>
         <button class="list-item row-i" onClick={() => go("export")} data-testid="menu-export"><IDownload /><span><b>Exporter</b><small>Fichier STL pour l'impression, image, projet</small></span></button>
         <button class="list-item row-i" onClick={() => go("variables")} data-testid="menu-variables"><IVar /><span><b>Variables</b><small>Noms et formules pour piloter les cotes{(state.doc.variables ?? []).length ? ` · ${(state.doc.variables ?? []).length}` : ""}</small></span></button>
         <button class="list-item row-i" onClick={() => go("library")} data-testid="menu-library"><IPlus /><span><b>Bibliothèque et STL</b><small>Pièces paramétriques, STL de référence{state.reference ? ` · ${state.reference.name}` : ""}</small></span></button>

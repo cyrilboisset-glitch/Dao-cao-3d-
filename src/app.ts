@@ -497,10 +497,31 @@ export async function refreshProjects() {
   set({ projects: await storage.listProjects() });
 }
 
-function resetForDoc(doc: DocumentModel) {
+/** A project name not used by any saved project: "Projet 12/03/2026", then "Projet 12/03/2026 (2)"… */
+function uniqueName(base: string): string {
+  const used = new Set([...state.projects.map((p) => p.name), state.doc.name]);
+  if (!used.has(base)) return base;
+  for (let n = 2; ; n++) if (!used.has(`${base} (${n})`)) return `${base} (${n})`;
+}
+
+/** Undo history of the projects that are open but not shown (kept in memory only). */
+const stash = new Map<string, { past: DocumentModel[]; future: DocumentModel[] }>();
+
+/** Ids of the open projects, current one included. */
+export function openIds(): string[] {
+  const ids = (state.settings.openProjects ?? []).filter((id) => id === state.doc.id || state.projects.some((p) => p.id === id) || stash.has(id));
+  return ids.includes(state.doc.id) ? ids : [...ids, state.doc.id];
+}
+
+async function setOpenIds(ids: string[]) {
+  const s = await storage.saveSettings({ openProjects: [...new Set(ids)] });
+  set({ settings: s });
+}
+
+function resetForDoc(doc: DocumentModel, hist?: { past: DocumentModel[]; future: DocumentModel[] }) {
   hadFirstFit = false;
   set({
-    doc, past: [], future: [], edit: null, sketch: null, measure: null, selection: { faces: [], edges: [] }, tapAt: null,
+    doc, past: hist?.past ?? [], future: hist?.future ?? [], edit: null, sketch: null, measure: null, selection: { faces: [], edges: [] }, tapAt: null,
     result: null, saveState: "saved", showHistory: false, dialog: null, reference: null,
   });
   recompute("fine");
@@ -508,12 +529,15 @@ function resetForDoc(doc: DocumentModel) {
 
 export async function newProject(name?: string) {
   await saveNow();
-  const doc = createDoc(name ?? `Projet ${new Date().toLocaleDateString("fr-FR")}`);
+  const wasOpen = openIds();
+  stash.set(state.doc.id, { past: state.past, future: state.future });
+  const doc = createDoc(name ?? uniqueName(`Projet ${new Date().toLocaleDateString("fr-FR")}`));
   doc.settings.filamentId = state.settings.lastFilamentId ?? DEFAULT_FILAMENT_ID;
   resetForDoc(doc);
   await storage.saveProject(doc);
   await storage.saveSettings({ lastProjectId: doc.id }).then((s) => set({ settings: s }));
   await refreshProjects();
+  await setOpenIds([...wasOpen, doc.id]);
 }
 
 export async function openProject(id: string) {
@@ -521,18 +545,59 @@ export async function openProject(id: string) {
   await saveNow();
   const doc = await storage.loadProject(id);
   if (!doc) return toast("Projet introuvable.", "error");
-  resetForDoc(doc);
+  const wasOpen = openIds();
+  stash.set(state.doc.id, { past: state.past, future: state.future });
+  const hist = stash.get(id);
+  stash.delete(id);
+  resetForDoc(doc, hist);
   await storage.saveSettings({ lastProjectId: doc.id }).then((s) => set({ settings: s }));
+  await setOpenIds([...wasOpen.filter((x) => x !== doc.id), doc.id].sort((a, b) => wasOpen.indexOf(a) - wasOpen.indexOf(b)));
 }
 
-export async function removeProject(id: string) {
-  await storage.deleteProject(id);
-  await refreshProjects();
-  if (id === state.doc.id) {
-    const rest = state.projects;
-    if (rest.length) await openProject(rest[0].id);
-    else await newProject();
+/** Next project to show when the current one goes away: another open one, else the most recent saved one, else a new one. */
+async function showNextProject(gone: string) {
+  const all = openIds();
+  const at = all.indexOf(gone);
+  const open = all.filter((x) => x !== gone);
+  // the neighbour on the left in the open list, else the one on the right, else any saved project
+  const other = open[Math.max(0, at - 1)] ?? state.projects.find((p) => p.id !== gone)?.id;
+  if (other) {
+    const doc = await storage.loadProject(other);
+    if (doc) {
+      const hist = stash.get(other);
+      stash.delete(other);
+      resetForDoc(doc, hist);
+      await storage.saveSettings({ lastProjectId: doc.id }).then((s) => set({ settings: s }));
+      await setOpenIds([...open.filter((x) => x !== other), other].sort((a, b) => open.indexOf(a) - open.indexOf(b)));
+      return;
+    }
   }
+  const doc = createDoc(uniqueName(`Projet ${new Date().toLocaleDateString("fr-FR")}`));
+  doc.settings.filamentId = state.settings.lastFilamentId ?? DEFAULT_FILAMENT_ID;
+  resetForDoc(doc);
+  await storage.saveProject(doc);
+  await storage.saveSettings({ lastProjectId: doc.id }).then((s) => set({ settings: s }));
+  await refreshProjects();
+  await setOpenIds([doc.id]);
+}
+
+/** Closes the current project (it stays saved in the project list) and shows another one. */
+export async function closeProject() {
+  await saveNow();
+  const gone = state.doc.id;
+  stash.delete(gone);
+  await showNextProject(gone);
+}
+
+/** Deletes a project for good. */
+export async function removeProject(id: string) {
+  const current = id === state.doc.id;
+  if (current && (state.edit || state.sketch)) { state.edit = null; state.sketch = null; }
+  await storage.deleteProject(id);
+  stash.delete(id);
+  await refreshProjects();
+  if (current) await showNextProject(id);
+  else await setOpenIds(openIds().filter((x) => x !== id));
 }
 
 export async function duplicateProject() {
@@ -552,10 +617,13 @@ export async function importProjectText(text: string) {
   try {
     const doc = parseProject(text);
     await saveNow();
+    const wasOpen = openIds();
+    stash.set(state.doc.id, { past: state.past, future: state.future });
     resetForDoc(doc);
     await storage.saveProject(doc);
     await storage.saveSettings({ lastProjectId: doc.id }).then((s) => set({ settings: s }));
     await refreshProjects();
+    await setOpenIds([...wasOpen, doc.id]);
     toast(`Projet « ${doc.name} » importé.`, "ok");
   } catch (e) {
     toast((e as Error).message, "error");
@@ -606,6 +674,8 @@ export async function boot() {
     await refreshProjects();
   }
   resetForDoc(doc);
+  const known = new Set(state.projects.map((p) => p.id));
+  await setOpenIds([doc.id, ...(settings.openProjects ?? []).filter((id) => id !== doc.id && known.has(id))]);
   const flush = () => void saveNow();
   document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush());
   addEventListener("pagehide", flush);

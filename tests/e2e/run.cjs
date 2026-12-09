@@ -1541,6 +1541,48 @@ endsolid c`);
       await settle(p);
     }
 
+    section("Plusieurs projets ouverts en parallèle");
+    {
+      const ids = () => p.evaluate(() => ({ cur: window.__app.doc.id, open: window.__app.settings.openProjects, n: window.__app.doc.features.length, name: window.__app.doc.name }));
+      await click(p, "menu-btn");
+      await click(p, "menu-projects");
+      await click(p, "project-new");
+      await settle(p);
+      await click(p, "tool-shapes");
+      await click(p, "shape-box");
+      await settle(p);
+      await click(p, "edit-ok");
+      await settle(p);
+      const a = await ids();
+      await click(p, "menu-btn");
+      await p.waitForTimeout(300);
+      check("le menu liste le projet en cours parmi les projets ouverts", await p.locator(T("open-project")).count() >= 1 && a.open.includes(a.cur));
+      await click(p, "menu-new-project");
+      await settle(p);
+      const b = await ids();
+      check("nouveau projet depuis le menu : il s'ajoute aux projets ouverts, l'autre reste ouvert", b.cur !== a.cur && b.open.includes(a.cur) && b.open.includes(b.cur) && b.n === 0);
+      await click(p, "menu-btn");
+      await p.waitForTimeout(300);
+      check("deux projets ouverts affichés dans le menu", await p.locator(T("open-project")).count() >= 2);
+      await p.locator(T("open-project")).filter({ hasText: a.name }).first().click();
+      await settle(p);
+      const c = await ids();
+      check("retour au premier projet : ses opérations sont là", c.cur === a.cur && c.n === a.n);
+      check("l'historique d'annulation du premier projet est conservé", await p.locator(T("undo")).isEnabled());
+      await click(p, "menu-btn");
+      await click(p, "menu-close-project");
+      await settle(p);
+      const d = await ids();
+      check("fermer le projet : il quitte les projets ouverts mais reste enregistré, on passe à l'autre", d.cur !== a.cur && !d.open.includes(a.cur) && d.open.includes(d.cur) && await p.evaluate((id) => window.__app.projects.some((x) => x.id === id), a.cur));
+      await click(p, "menu-btn");
+      await click(p, "menu-delete-project");
+      check("supprimer demande une confirmation", await p.locator(T("menu-delete-project-confirm")).count() === 1);
+      await click(p, "menu-delete-project-confirm");
+      await settle(p);
+      const e = await ids();
+      check("supprimer le projet en cours : il disparaît de la liste et un autre projet s'affiche", e.cur !== d.cur && await p.evaluate((id) => !window.__app.projects.some((x) => x.id === id), d.cur) && !e.open.includes(d.cur));
+    }
+
     // ---- robustness: refused operations and broken dependencies
     section("Robustesse : opérations refusées, dépendances cassées");
     await click(p, "menu-btn");
