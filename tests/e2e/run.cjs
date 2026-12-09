@@ -248,6 +248,21 @@ async function main() {
     const stl2 = parseStl(fs.readFileSync(p2));
     check("précision maximale : plus de triangles", stl2.triangles > stl.triangles, `${stl2.triangles} vs ${stl.triangles}`);
     await click(p, "prec-0.05");
+    // 3MF and OBJ: same mesh, other containers (validated with the system's Python zipfile)
+    const [d3] = await Promise.all([p.waitForEvent("download", { timeout: 60000 }), click(p, "export-3mf")]);
+    const p3 = path.join(path.dirname(stlPath), "out.3mf");
+    await d3.saveAs(p3);
+    let zipOk = false, tri3 = 0, unit = "";
+    try {
+      const out = require("node:child_process").execFileSync("python3", ["-I", "-c", "import sys,zipfile,re;z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None;m=z.read('3D/3dmodel.model').decode();print(len(re.findall('<triangle ',m)),re.search('unit=\"(\\w+)\"',m).group(1))", p3]).toString().trim().split(" ");
+      zipOk = true; tri3 = Number(out[0]); unit = out[1];
+    } catch (e) { /* python missing */ }
+    check("3MF : archive valide, unité millimètre, mêmes triangles que le STL", zipOk && unit === "millimeter" && tri3 === stl.triangles, `${zipOk} ${unit} ${tri3} vs ${stl.triangles}`);
+    const [dobj] = await Promise.all([p.waitForEvent("download", { timeout: 60000 }), click(p, "export-obj")]);
+    const pobj = path.join(path.dirname(stlPath), "out.obj");
+    await dobj.saveAs(pobj);
+    const objText = fs.readFileSync(pobj, "utf8");
+    check("OBJ : sommets et faces écrits", /^v /m.test(objText) && objText.split("\n").filter((l) => l.startsWith("f ")).length === stl.triangles);
     // PNG
     const [png] = await Promise.all([p.waitForEvent("download", { timeout: 20000 }), click(p, "export-png")]);
     const pngPath = path.join(path.dirname(stlPath), "v.png");

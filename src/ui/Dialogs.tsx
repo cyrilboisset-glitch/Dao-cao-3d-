@@ -183,15 +183,16 @@ function ExportDialog() {
 
   const pickTol = (t: number) => { setTol(t); void saveSettings({ stlTolerance: t }).then((s) => set({ settings: s })); };
 
-  const exportStl = async () => {
+  const exportMesh = async (format: "stl" | "3mf" | "obj") => {
     setBusy(true);
     setInfo(null);
     try {
-      const r = await engine.exportStl(tol);
+      const r = await engine.exportStl(tol, format, app.doc.name);
       const warn = !r.watertight;
-      download(`${safeName(app.doc.name)}.stl`, r.bytes, "model/stl");
-      setInfo(`STL enregistré : ${r.triangles.toLocaleString("fr-FR")} triangles, ${fmt(r.bytes.byteLength / 1048576, 2)} Mo${warn ? " — attention : maillage non étanche" : ""}.`);
-      toast("Fichier STL prêt (unité : millimètre).", "ok");
+      const mime = format === "stl" ? "model/stl" : format === "3mf" ? "model/3mf" : "text/plain";
+      download(`${safeName(app.doc.name)}.${format}`, r.bytes, mime);
+      setInfo(`${format.toUpperCase()} enregistré : ${r.triangles.toLocaleString("fr-FR")} triangles, ${fmt(r.bytes.byteLength / 1048576, 2)} Mo${warn ? " — attention : maillage non étanche" : ""}.`);
+      toast(`Fichier ${format.toUpperCase()} prêt (unité : millimètre).`, "ok");
     } catch (e) {
       toast(`Export impossible : ${(e as Error).message}`, "error");
     } finally {
@@ -228,7 +229,11 @@ function ExportDialog() {
             <button key={p.tol} class={`tile${tol === p.tol ? " on" : ""}`} onClick={() => pickTol(p.tol)} aria-pressed={tol === p.tol} data-testid={`prec-${p.tol}`}><b>{p.label}</b><small>{p.sub}</small></button>
           ))}
         </div>
-        <Btn primary onClick={exportStl} disabled={blocked} testId="export-stl"><IDownload size={18} />{busy ? "Export en cours…" : "Exporter en STL"}</Btn>
+        <Btn primary onClick={() => void exportMesh("stl")} disabled={blocked} testId="export-stl"><IDownload size={18} />{busy ? "Export en cours…" : "Exporter en STL"}</Btn>
+        <div class="row wrap">
+          <Btn onClick={() => void exportMesh("3mf")} disabled={blocked} testId="export-3mf"><IDownload size={18} />3MF</Btn>
+          <Btn onClick={() => void exportMesh("obj")} disabled={blocked} testId="export-obj"><IDownload size={18} />OBJ</Btn>
+        </div>
         {info && <p class="hint" data-testid="export-info">{info}</p>}
       </section>
       <section>

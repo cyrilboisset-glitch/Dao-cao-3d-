@@ -6,6 +6,9 @@ import {
   FeatureError, buildChamfer, buildExtrude, buildFillet, buildHole, buildPrimitive, buildRevolve, combine,
 } from "./build";
 import { isWatertightShape, meshShape, toBinaryStl, type MeshOptions } from "./mesh";
+import { to3mf, toObj } from "./formats";
+
+export type ExportFormat = "stl" | "3mf" | "obj";
 
 interface Entry {
   json: string;
@@ -168,14 +171,14 @@ export class Engine {
   }
 
   /** Exports the current shape as binary STL at the given precision. */
-  exportStl(tolerance: number) {
+  exportStl(tolerance: number, format: ExportFormat = "stl", name = "piece") {
     const shape = this.shape;
     if (!shape) throw new FeatureError("Rien à exporter : la pièce est vide.");
     // the angular limit follows the requested precision, otherwise small round holes would not get finer
     const angularTolerance = Math.min(0.3, Math.max(0.05, tolerance * 3));
     const mesh = meshShape(shape, { tolerance, angularTolerance, detail: false });
     return {
-      bytes: toBinaryStl(mesh),
+      bytes: format === "3mf" ? to3mf(mesh, name) : format === "obj" ? toObj(mesh, name) : toBinaryStl(mesh),
       triangles: mesh.triangles,
       watertight: mesh.watertight,
       bbox: mesh.bbox,

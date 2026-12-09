@@ -92,13 +92,13 @@ export class EngineClient {
   }
 
   /** STL export of the shape computed by the last compute() call. */
-  exportStl(tolerance: number): Promise<StlResult> {
+  exportStl(tolerance: number, format: "stl" | "3mf" | "obj" = "stl", name = "piece"): Promise<StlResult> {
     return new Promise((resolve, reject) => {
       const doIt = () => {
         this.busy = true;
         const rid = ++this.rid;
         this.stlWait.set(rid, { resolve, reject });
-        this.send({ type: "stl", rid, tolerance });
+        this.send({ type: "stl", rid, tolerance, format, name });
       };
       // wait for the worker to be free, so the shape is the latest one
       const wait = () => (this.busy || this.queued ? setTimeout(wait, 20) : doIt());

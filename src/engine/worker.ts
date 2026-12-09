@@ -9,7 +9,7 @@ import type { ComputeResult, Feature } from "../model/types";
 export type ToWorker =
   | { type: "init" }
   | { type: "compute"; rid: number; features: Feature[]; tolerance: number; angularTolerance: number; detail: boolean }
-  | { type: "stl"; rid: number; tolerance: number };
+  | { type: "stl"; rid: number; tolerance: number; format?: "stl" | "3mf" | "obj"; name?: string };
 
 export type StlResult = {
   bytes: ArrayBuffer; triangles: number; watertight: boolean; volume: number;
@@ -40,7 +40,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
       const m = result.mesh;
       post({ type: "result", rid: msg.rid, result }, m ? [m.vertices.buffer, m.normals.buffer, m.indices.buffer, m.edgeLines.buffer] : []);
     } else if (msg.type === "stl") {
-      const stl = engine.exportStl(msg.tolerance);
+      const stl = engine.exportStl(msg.tolerance, msg.format ?? "stl", msg.name);
       post({ type: "stl", rid: msg.rid, stl }, [stl.bytes]);
     }
   } catch (e) {
