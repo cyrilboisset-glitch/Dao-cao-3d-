@@ -4,7 +4,7 @@ import {
   cancelEdit, commitEdit, currentEditStatus, deleteFeature, listExternalHoles, oppositeFaceRef, openTuto, pairThreadWithExternalHole, pairThreadWithHole, type ExternalHole, state, updateFeature, useApp,
 } from "../app";
 import type {
-  BoolMode, TextFeature, ChamferFeature, PatternFeature, ShellFeature, ThreadFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, PrimitiveFeature, RevolveFeature, Vec3,
+  BoolMode, TextFeature, TextureFeature, ChamferFeature, PatternFeature, ShellFeature, ThreadFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, PrimitiveFeature, RevolveFeature, Vec3,
 } from "../model/types";
 import { screwHoleDiameter } from "../model/profiles";
 import { holeThreadInfo, tappedHoles } from "../model/pairing";
@@ -12,6 +12,7 @@ import { EXTERNAL_POSITIONS, INTERNAL_POSITIONS, THREAD_PROFILES, THREAD_SPECS, 
 import { MODE_LABEL, SHAPE_LABEL, featureLabel, planeFromFace } from "../model/doc";
 import { Btn, ParamField, Segmented, Toggle } from "./components";
 import { ICheck, IClose, IHelp, ITrash, IWarn } from "./icons";
+import { TEXTURE_FAMILIES, TEXTURES, textureById, textureHeight } from "../model/texture";
 import { TUTO_FOR_KIND } from "../tuto/pages";
 
 export function EditPanel() {
@@ -49,6 +50,7 @@ export function EditPanel() {
         {f.kind === "pattern" && <PatternForm f={f} upd={upd} />}
         {f.kind === "shell" && <ShellForm f={f} upd={upd} />}
         {f.kind === "thread" && <ThreadForm f={f} upd={upd} />}
+        {f.kind === "texture" && <TextureForm f={f} upd={upd} note={status?.note} />}
         {f.kind === "text" && <TextForm f={f} upd={upd} note={status?.note} />}
       </div>
       {status && !status.ok && (
@@ -73,6 +75,7 @@ function titleOf(f: Feature): string {
     case "chamfer": return "Chanfrein";
     case "shell": return "Coque";
     case "text": return "Texte";
+    case "texture": return "État de surface";
     case "thread": return "Filet";
     case "pattern": return f.type === "mirror" ? "Symétrie" : "Répétition";
     default: return "Esquisse";
@@ -475,6 +478,67 @@ function TextForm({ f, upd, note }: { f: TextFeature; upd: Upd; note?: string })
         onLive={(lineSpacing) => upd({ ...f, lineSpacing }, true)} onCommit={(lineSpacing) => upd({ ...f, lineSpacing })} />
       <ParamField label="Espacement des lettres (× taille)" value={f.letterSpacing} min={0} max={0.5} step={0.01} unit="" testId="p-text-lsp"
         onLive={(letterSpacing) => upd({ ...f, letterSpacing }, true)} onCommit={(letterSpacing) => upd({ ...f, letterSpacing })} />
+    </>
+  );
+}
+
+const thumbs = new Map<string, string>();
+/** Small shaded picture of a texture (relief lit from the upper left), drawn from the same height map as the part. */
+function thumbOf(id: string): string {
+  const hit = thumbs.get(id);
+  if (hit) return hit;
+  const def = textureById(id);
+  const N = 56;
+  const c = document.createElement("canvas");
+  c.width = c.height = N;
+  const g = c.getContext("2d");
+  if (!def || !g) return "";
+  const img = g.createImageData(N, N);
+  const H = (i: number, j: number) => textureHeight(def, (i / N) * 1.5, (1 - j / N) * 1.5);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const gx = H(i + 1, j) - H(i - 1, j), gy = H(i, j + 1) - H(i, j - 1);
+    const v = Math.max(0, Math.min(1, 0.62 + (-gx + gy) * 2.2 + (H(i, j) - 0.5) * 0.3));
+    const k = 4 * (j * N + i);
+    img.data[k] = 30 + v * 200; img.data[k + 1] = 40 + v * 205; img.data[k + 2] = 55 + v * 200; img.data[k + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const url = c.toDataURL();
+  thumbs.set(id, url);
+  return url;
+}
+
+function TextureForm({ f, upd, note }: { f: TextureFeature; upd: Upd; note?: string }) {
+  const def = textureById(f.tex);
+  const flatOnly = f.faces.every((r) => r.type === "PLANE");
+  const pick = (id: string) => { const d = textureById(id); if (d) upd({ ...f, tex: id, pitch: d.pitch, depth: d.depth }); };
+  const round = f.faces.some((r) => /SPHER/i.test(r.type));
+  return (
+    <>
+      <div class="hint">{f.faces.length} face{f.faces.length > 1 ? "s" : ""} choisie{f.faces.length > 1 ? "s" : ""}. Le relief est appliqué en dernier : faites d'abord vos congés, trous et filets.</div>
+      {TEXTURE_FAMILIES.map((fam) => (
+        <div key={fam} class="tex-family">
+          <div class="seg-label">{fam}</div>
+          <div class="tex-grid">
+            {TEXTURES.filter((t) => t.family === fam).map((t) => (
+              <button key={t.id} type="button" class={`tex-tile${t.id === f.tex ? " on" : ""}`} onClick={() => pick(t.id)} aria-pressed={t.id === f.tex} data-testid={`tex-${t.id}`} title={t.info}>
+                <img src={thumbOf(t.id)} alt="" width={56} height={56} />
+                <span>{t.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      {def && <div class="hint" data-testid="tex-info">{def.info}{note ? ` · ${note}` : ""}</div>}
+      {round && def && def.sphere !== "bon" && <div class="hint warn">Sur une sphère, ce motif régulier se déforme et se resserre aux pôles.</div>}
+      <Segmented label="Sens du relief" value={f.mode} options={[{ value: "relief", label: "En relief" }, { value: "hollow", label: "En creux" }]} onChange={(mode) => upd({ ...f, mode })} testId="tex-mode" />
+      <ParamField label="Taille du motif" value={f.pitch} min={2} max={80} step={1} unit="mm" testId="p-tex-pitch" bind={{ id: f.id, key: "texture.pitch" }}
+        onLive={(pitch) => upd({ ...f, pitch }, true)} onCommit={(pitch) => upd({ ...f, pitch })} />
+      <ParamField label="Hauteur du relief" value={f.depth} min={0} max={5} step={0.1} unit="mm" testId="p-tex-depth" bind={{ id: f.id, key: "texture.depth" }}
+        onLive={(depth) => upd({ ...f, depth }, true)} onCommit={(depth) => upd({ ...f, depth })} />
+      {f.depth > 0 && f.depth < 0.2 && <div class="hint warn" data-testid="tex-thin">Relief de moins de 0,2 mm : il disparaîtra à l'impression (une couche fait environ 0,2 mm).</div>}
+      {flatOnly
+        ? <ParamField label="Rotation du motif" value={f.rot} min={0} max={180} step={5} unit="°" testId="p-tex-rot" onLive={(rot) => upd({ ...f, rot }, true)} onCommit={(rot) => upd({ ...f, rot })} />
+        : <div class="hint">La rotation du motif n'est disponible que sur les faces planes.</div>}
     </>
   );
 }

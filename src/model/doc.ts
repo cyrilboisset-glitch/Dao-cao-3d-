@@ -1,3 +1,4 @@
+import { textureById } from "./texture";
 import { THREAD_PROFILES } from "./threads";
 // Document helpers: creation, defaults, labels, validation of imported projects.
 import type { PatternFeature, Variable,
@@ -134,6 +135,7 @@ export function featureLabel(f: Feature, doc?: DocumentModel): string {
     case "shell": return `Coque ${fmt(f.t)}`;
     case "thread": return `Filet ${f.profile && f.profile !== "iso" ? THREAD_PROFILES[f.profile].label + " " : ""}${fmt(f.pitch)} mm sur Ø${fmt(f.r * 2)}`;
     case "text": return `Texte « ${f.text.replace(/\s+/g, " ").slice(0, 18)}${f.text.length > 18 ? "…" : ""} » (${f.mode === "raised" ? "relief" : "gravé"})`;
+    case "texture": return `Texture « ${textureById(f.tex)?.label ?? f.tex} » (${f.faces.length} face${f.faces.length > 1 ? "s" : ""})`;
     case "pattern": return f.type === "mirror" ? "Symétrie" : f.type === "circular" ? `Répétition circulaire ×${f.count}` : `Répétition linéaire ×${f.count}`;
   }
   void doc;
@@ -162,7 +164,7 @@ export function serializeProject(doc: DocumentModel): string {
 }
 
 const isVec = (v: unknown, n: number): boolean => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x));
-const KINDS = new Set(["primitive", "sketch", "extrude", "revolve", "hole", "fillet", "chamfer", "pattern", "shell", "thread", "text"]);
+const KINDS = new Set(["primitive", "sketch", "extrude", "revolve", "hole", "fillet", "chamfer", "pattern", "shell", "thread", "text", "texture"]);
 
 /** Parses and validates an imported project. Throws a French message on any problem. */
 export function parseProject(text: string): DocumentModel {
@@ -196,6 +198,7 @@ export function parseProject(text: string): DocumentModel {
       const r = f.region;
       if (typeof f.text !== "string" || !r || !isVec(r.o, 3) || !isVec(r.u, 3) || !isVec(r.v, 3) || !isVec(r.n, 3) || !Number.isFinite(r.w) || !Number.isFinite(r.h)) throw new Error("Un texte du projet est endommagé.");
     }
+    if (f.kind === "texture" && (!Array.isArray(f.faces) || !f.faces.every((r) => isVec(r.point, 3) && typeof r.type === "string") || typeof f.tex !== "string" || !Number.isFinite(f.pitch) || !Number.isFinite(f.depth))) throw new Error("Une texture du projet est endommagée.");
     if (f.kind === "thread" && (!isVec(f.point, 3) || !isVec(f.dir, 3) || !["r", "pitch", "length", "offset", "rodLen"].every((k) => Number.isFinite((f as unknown as Record<string, number>)[k])))) throw new Error("Un filetage du projet est endommagé.");
     if (f.kind === "thread" && f.profile !== undefined && !(f.profile in THREAD_PROFILES)) throw new Error("Un filetage du projet est endommagé.");
     if (f.kind === "hole" && (!isVec(f.point, 3) || !isVec(f.normal, 3))) throw new Error("Un trou du projet est endommagé.");
@@ -252,6 +255,8 @@ PARAMS["thread.pitch"] = { get: (f) => (f.kind === "thread" ? f.pitch : undefine
 PARAMS["thread.length"] = { get: (f) => (f.kind === "thread" ? f.length : undefined), set: (f, v) => (f.kind === "thread" ? { ...f, length: v } : f) };
 PARAMS["thread.offset"] = { get: (f) => (f.kind === "thread" ? f.offset : undefined), set: (f, v) => (f.kind === "thread" ? { ...f, offset: v } : f) };
 PARAMS.t = { get: (f) => (f.kind === "shell" ? f.t : undefined), set: (f, v) => (f.kind === "shell" ? { ...f, t: v } : f) };
+PARAMS["texture.pitch"] = { get: (f) => (f.kind === "texture" ? f.pitch : undefined), set: (f, v) => (f.kind === "texture" ? { ...f, pitch: v } : f) };
+PARAMS["texture.depth"] = { get: (f) => (f.kind === "texture" ? f.depth : undefined), set: (f, v) => (f.kind === "texture" ? { ...f, depth: v } : f) };
 PARAMS["text.depth"] = { get: (f) => (f.kind === "text" ? f.depth : undefined), set: (f, v) => (f.kind === "text" ? { ...f, depth: v } : f) };
 PARAMS["text.margin"] = { get: (f) => (f.kind === "text" ? f.margin : undefined), set: (f, v) => (f.kind === "text" ? { ...f, margin: v } : f) };
 PARAMS["text.size"] = { get: (f) => (f.kind === "text" ? f.size : undefined), set: (f, v) => (f.kind === "text" ? { ...f, size: v } : f) };

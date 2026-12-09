@@ -83,3 +83,20 @@ export function textTriangles(mesh: Pick<MeshResult, "vertices" | "indices">, f:
   }
   return out;
 }
+
+/** A point on the surface of a face (centre of its biggest triangle) and its kind, to find the face again later. */
+export function texFaceRefOf(mesh: Pick<MeshResult, "vertices" | "indices" | "faces">, faceIndex: number): { point: Vec3; type: string } | null {
+  const f = mesh.faces[faceIndex];
+  if (!f || !f.triCount) return null;
+  const P = mesh.vertices, I = mesh.indices;
+  let best = f.triStart, bestA = -1;
+  for (let t = f.triStart; t < f.triStart + f.triCount; t++) {
+    const a = I[3 * t] * 3, b = I[3 * t + 1] * 3, c = I[3 * t + 2] * 3;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+    const vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+    const area = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+    if (area > bestA) { bestA = area; best = t; }
+  }
+  const a = I[3 * best] * 3, b = I[3 * best + 1] * 3, c = I[3 * best + 2] * 3;
+  return { point: [r4((P[a] + P[b] + P[c]) / 3), r4((P[a + 1] + P[b + 1] + P[c + 1]) / 3), r4((P[a + 2] + P[b + 2] + P[c + 2]) / 3)], type: f.type };
+}

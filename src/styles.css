@@ -243,3 +243,12 @@ details.more summary { cursor: pointer; color: var(--mut); font-size: 13px; min-
 .tuto-zoom img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
 .tuto-zoom .icon-btn { position: absolute; top: 10px; right: 10px; background: var(--panel); }
 .panel-head .icon-btn[data-testid="edit-help"] { margin-left: auto; }
+
+/* surface textures: library grid */
+.tex-family { margin: 8px 0 4px; }
+.tex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; margin-top: 4px; }
+.tex-tile { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 2px 5px; border-radius: 8px; border: 1px solid var(--line, #2c3a52); background: transparent; color: inherit; font-size: 11px; line-height: 1.15; text-align: center; cursor: pointer; }
+.tex-tile img { width: 56px; height: 56px; border-radius: 5px; image-rendering: auto; }
+.tex-tile.on { border-color: #4da3ff; box-shadow: 0 0 0 1px #4da3ff inset; background: rgba(77, 163, 255, .12); }
+.text-input { width: 100%; box-sizing: border-box; min-height: 64px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line, #2c3a52); background: rgba(255, 255, 255, .04); color: inherit; font: inherit; resize: vertical; }
+.hint.warn { color: #f2b84b; }

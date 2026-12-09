@@ -207,6 +207,32 @@ export interface TextFeature extends FeatureBase {
   size: number;
 }
 
+/** A face the texture is applied to, found again on the final part by its type and a point on its surface. */
+export interface TexFaceRef {
+  point: Vec3;
+  /** "PLANE", "CYLINDRE", "SPHERE"... as reported by OpenCascade. */
+  type: string;
+}
+
+/**
+ * Surface finish (relief texture) on chosen faces. It changes the mesh, not the solid: it is applied
+ * after all other operations, so fillets, holes and threads must come first.
+ */
+export interface TextureFeature extends FeatureBase {
+  kind: "texture";
+  faces: TexFaceRef[];
+  /** Id of the texture in the library. */
+  tex: string;
+  /** Size of one pattern (mm). */
+  pitch: number;
+  /** Height of the relief (mm). */
+  depth: number;
+  /** Relief: the pattern stands out of the face. Hollow: it is cut into it. */
+  mode: "relief" | "hollow";
+  /** Rotation of the pattern on flat faces (degrees). */
+  rot: number;
+}
+
 /** Repeats or mirrors another operation (a hole, a shape, an extrusion or a revolution) with the same Add/Remove mode. */
 export interface PatternFeature extends FeatureBase {
   kind: "pattern";
@@ -262,7 +288,8 @@ export type Feature =
   | ChamferFeature
   | PatternFeature
   | ShellFeature
-  | TextFeature;
+  | TextFeature
+  | TextureFeature;
 
 export type FeatureKind = Feature["kind"];
 

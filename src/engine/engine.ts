@@ -1,11 +1,12 @@
 // The CAD engine: replays the feature list with a checkpoint cache (only what changed is
 // recomputed), rejects results that are not watertight, and meshes the final shape.
 import { measureVolume, type Shape3D } from "replicad";
-import type { BoolMode, ComputeResult, DocumentModel, Feature, FeatureStatus, SketchFeature } from "../model/types";
+import type { BoolMode, ComputeResult, DocumentModel, Feature, FeatureStatus, SketchFeature, TextureFeature } from "../model/types";
 import { PATTERN_SOURCES } from "../model/doc";
 import {
   FeatureError, patternMoves, buildShell, cutThread, cutHoleThread, buildChamfer, buildText, buildExtrude, buildFillet, buildHole, buildPrimitive, buildRevolve, combine,
 } from "./build";
+import { applyTextures } from "./texturize";
 import { isWatertightShape, meshShape, toBinaryStl, type MeshOptions } from "./mesh";
 import { to3mf, toObj } from "./formats";
 
@@ -36,6 +37,8 @@ export class Engine {
   private cache: Entry[] = [];
   private lastKey = "";
   private lastMesh: ComputeResult["mesh"] = null;
+  private lastTex: TextureFeature[] = [];
+  private texInfo: Record<string, FeatureStatus> = {};
 
   /** Diagonal of the current bounding box, used to size "through all" tools. */
   private bigLen(shape: Shape3D | null): number {
@@ -139,6 +142,10 @@ export class Engine {
       case "thread":
         if (!prev) throw new FeatureError("Il faut une tige pour y tailler un filet.");
         return { shape: cutThread(prev, f), owned: true };
+      case "texture":
+        // the relief is applied to the mesh once all the solid operations are done (see compute)
+        if (!prev) throw new FeatureError("Il faut un volume pour y appliquer une texture.");
+        return { shape: prev, owned: false };
       case "text": {
         const r = buildText(prev, f);
         return { shape: r.shape, owned: true, note: r.note };
@@ -167,7 +174,8 @@ export class Engine {
     }
   }
 
-  compute(doc: Pick<DocumentModel, "features">, opt: MeshOptions): ComputeResult {
+  compute(doc: Pick<DocumentModel, "features">, optIn: MeshOptions): ComputeResult {
+    let opt = optIn;
     const t0 = performance.now();
     const features = doc.features;
     const jsons = features.map((f) => JSON.stringify(f));
@@ -178,6 +186,10 @@ export class Engine {
     this.runFrom(k, features, jsons);
 
     const finalShape = () => (this.cache.length ? this.cache[this.cache.length - 1].shape : null);
+    // textures are relief applied to the mesh once the solid is done; they need the face descriptors
+    const texFeats = features.filter((f, i): f is TextureFeature => f.kind === "texture" && !!this.cache[i]?.status.ok);
+    this.lastTex = texFeats;
+    if (texFeats.length) opt = { ...opt, detail: true };
     const key = jsons.join("|") + `@${opt.tolerance}/${opt.angularTolerance}/${opt.detail}`;
     let mesh: ComputeResult["mesh"] = null;
     if (key === this.lastKey && this.lastMesh) {
@@ -214,12 +226,18 @@ export class Engine {
         const shape = finalShape();
         mesh = shape ? meshShape(shape, opt) : null;
       }
+      this.texInfo = {};
+      if (mesh && texFeats.length) {
+        const out = applyTextures(mesh, texFeats);
+        mesh = out.mesh;
+        for (const f of texFeats) this.texInfo[f.id] = out.errors[f.id] ? { ok: false, message: out.errors[f.id] } : { ok: true, note: out.notes[f.id] };
+      }
       this.lastKey = key;
       this.lastMesh = mesh;
     }
 
     const statuses: Record<string, FeatureStatus> = {};
-    features.forEach((f, i) => (statuses[f.id] = this.cache[i]?.status ?? { ok: true }));
+    features.forEach((f, i) => (statuses[f.id] = this.texInfo[f.id] ?? this.cache[i]?.status ?? { ok: true }));
     return { statuses, mesh, ms: performance.now() - t0, recomputed: features.length - recomputedFrom };
   }
 
@@ -234,13 +252,14 @@ export class Engine {
     if (!shape) throw new FeatureError("Rien à exporter : la pièce est vide.");
     // the angular limit follows the requested precision, otherwise small round holes would not get finer
     const angularTolerance = Math.min(0.3, Math.max(0.05, tolerance * 3));
-    const mesh = meshShape(shape, { tolerance, angularTolerance, detail: false });
+    let mesh = meshShape(shape, { tolerance, angularTolerance, detail: this.lastTex.length > 0 });
+    if (this.lastTex.length) mesh = applyTextures(mesh, this.lastTex).mesh;
     return {
       bytes: format === "3mf" ? to3mf(mesh, name) : format === "obj" ? toObj(mesh, name) : toBinaryStl(mesh),
       triangles: mesh.triangles,
       watertight: mesh.watertight,
       bbox: mesh.bbox,
-      volume: measureVolume(shape),
+      volume: this.lastTex.length ? mesh.volume : measureVolume(shape),
     };
   }
 }

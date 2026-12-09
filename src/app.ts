@@ -2,8 +2,9 @@
 import { adaptThreadToHole, adaptThreadToInfo, holeThreadInfo, tappedHoles } from "./model/pairing";
 import { useEffect, useState } from "preact/hooks";
 import { EngineClient } from "./engine/client";
-import { textZoneOfFace } from "./model/textface";
-import type { ComputeResult, DocumentModel, EdgeRef, Constraint, FaceRef, Feature, HoleFeature, PlaneDef, PrimitiveShape, ShellFeature, TextFeature, SketchEntity, Variable, Vec3 } from "./model/types";
+import { textZoneOfFace, texFaceRefOf } from "./model/textface";
+import { TEXTURES } from "./model/texture";
+import type { ComputeResult, DocumentModel, EdgeRef, Constraint, FaceRef, Feature, HoleFeature, PlaneDef, PrimitiveShape, ShellFeature, TextFeature, TextureFeature, SketchEntity, Variable, Vec3 } from "./model/types";
 import {
   applyBindings, defaultPattern, PATTERN_SOURCES, moveProblem, variableProblem, variableValues, createDoc, defaultExtrude, defaultHole, defaultPrimitive, defaultRevolve, defaultSketch, featureLabel, getFeature,
   parseProject, planeFromFace, replaceFeature, serializeProject, usedSketches, withFeatures,
@@ -321,6 +322,17 @@ export function startText(faceIndex: number) {
     align: "center", valign: "middle", lineSpacing: 1.15, letterSpacing: 0, auto: true, size: 8,
   };
   if (zone.fill < 0.95) toast("La face n'est pas un rectangle plein : la zone du texte peut dépasser de la face.", "info");
+  addAndEdit(f);
+}
+
+/** Applies a surface texture (relief) to the selected faces: flat, cylindrical, spherical or any other. */
+export function startTexture(faceIndexes: number[]) {
+  if (state.edit || state.sketch) return;
+  const mesh = state.result?.mesh;
+  const refs = mesh ? faceIndexes.map((i) => texFaceRefOf(mesh, i)).filter((r): r is NonNullable<typeof r> => !!r) : [];
+  if (!mesh || !refs.length) return toast("Choisissez une ou plusieurs faces pour y appliquer une texture.", "error");
+  const def = TEXTURES[0];
+  const f: TextureFeature = { id: newId("f"), kind: "texture", faces: refs, tex: def.id, pitch: def.pitch, depth: def.depth, mode: "relief", rot: 0 };
   addAndEdit(f);
 }
 

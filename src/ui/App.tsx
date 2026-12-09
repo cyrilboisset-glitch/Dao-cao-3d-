@@ -9,7 +9,7 @@ import { Btn, Segmented } from "./components";
 import { Dialogs } from "./Dialogs";
 import { EditPanel } from "./EditPanel";
 import {
-  ICube, IExtrude, IList, IMenu, IRedo, IRevolve, IRuler, ISketch, IUndo, IWarn, IClose, IEye, IHole, IFillet, IChamfer, ITrash, IEyeOff, IUp, IDown, IEdit, IText,
+  ICube, IExtrude, IList, IMenu, IRedo, IRevolve, IRuler, ISketch, IUndo, IWarn, IClose, IEye, IHole, IFillet, IChamfer, ITrash, IEyeOff, IUp, IDown, IEdit, IText, IGrid,
 } from "./icons";
 import { SketchEditor } from "./SketchEditor";
 import { ViewerPane } from "./ViewerPane";
@@ -91,7 +91,7 @@ function Toolbar() {
 
 // ---------------------------------------------------------------------- history --
 
-const KIND_ICON = { thread: IHole, shell: ICube, pattern: IList, primitive: ICube, sketch: ISketch, extrude: IExtrude, revolve: IRevolve, hole: IHole, fillet: IFillet, chamfer: IChamfer, text: IText } as const;
+const KIND_ICON = { thread: IHole, shell: ICube, pattern: IList, primitive: ICube, sketch: ISketch, extrude: IExtrude, revolve: IRevolve, hole: IHole, fillet: IFillet, chamfer: IChamfer, text: IText, texture: IGrid } as const;
 
 function HistoryPanel() {
   const app = useApp();

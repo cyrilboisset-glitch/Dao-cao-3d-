@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
-  clearSelection, fitView, requestView, set, setSelection, startChamfer, startFillet, startHead, startHole, startBoreTap, startShell, startText, startThread, openSketch, state, toast,
+  clearSelection, fitView, requestView, set, setSelection, startChamfer, startFillet, startHead, startHole, startBoreTap, startShell, startText, startTexture, startThread, openSketch, state, toast,
   useApp, type MeasureState,
 } from "../app";
 import { Viewer, type PickResult, type SketchLines, type SnapResult } from "./viewer";
@@ -11,7 +11,7 @@ import { entityPaths } from "../sketch/entities";
 import type { Vec3 } from "../model/types";
 import { Btn } from "./components";
 import { textTriangles } from "../model/textface";
-import { ICheck, IClose, IChamfer, ICube, ICylinder, IFillet, IFit, IHole, ISketch, IText } from "./icons";
+import { ICheck, IClose, IChamfer, ICube, ICylinder, IFillet, IFit, IGrid, IHole, ISketch, IText } from "./icons";
 
 const fmt1 = (v: number) => (Math.round(v * 100) / 100).toString().replace(".", ",");
 
@@ -196,6 +196,9 @@ export function ViewerPane() {
               <button role="menuitem" onClick={() => startShell(sel.faces[0])} data-testid="act-shell"><IChamfer />Coque</button>
               <button role="menuitem" onClick={() => startText(sel.faces[0])} data-testid="act-text"><IText />Texte sur la face</button>
             </>
+          )}
+          {sel.faces.length > 0 && !sel.edges.length && (
+            <button role="menuitem" onClick={() => startTexture(sel.faces)} data-testid="act-texture"><IGrid />État de surface (texture)</button>
           )}
           <button role="menuitem" class="ghost" onClick={clearSelection} data-testid="act-clear"><IClose />Désélectionner</button>
         </div>
