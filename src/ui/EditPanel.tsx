@@ -81,7 +81,7 @@ function PrimitiveForm({ f, upd, modeOptions }: { f: PrimitiveFeature; upd: Upd;
     const k = opts.scale ?? 1;
     return (
       <ParamField
-        label={label} value={(f.p[key] ?? 0) * k} min={opts.min ?? 0.1} max={max} step={0.5} unit="mm" testId={`p-${key}`}
+        label={label} value={(f.p[key] ?? 0) * k} min={opts.min ?? 0.1} max={max} step={0.5} unit="mm" testId={`p-${key}`} bind={{ id: f.id, key: `p.${key}` }}
         onLive={(v) => setP({ [key]: v / k }, true)}
         onCommit={(v) => setP({ [key]: v / k }, false)}
       />
@@ -117,7 +117,7 @@ function ExtrudeForm({ f, upd, modeOptions, hasSolid }: { f: ExtrudeFeature; upd
     <>
       <Segmented label="Opération" value={f.mode} options={modeOptions(false)} onChange={(mode) => upd({ ...f, mode })} testId="mode" />
       {!(f.mode === "cut" && f.through) && (
-        <ParamField label="Longueur" value={f.dist} min={0.1} max={100} step={0.5} unit="mm" testId="p-dist"
+        <ParamField label="Longueur" value={f.dist} min={0.1} max={100} step={0.5} unit="mm" testId="p-dist" bind={{ id: f.id, key: "dist" }}
           onLive={(v) => upd({ ...f, dist: v }, true)} onCommit={(v) => upd({ ...f, dist: v })} />
       )}
       {f.mode === "cut" && <Toggle label="Traverser toute la pièce" on={f.through} onChange={(through) => upd({ ...f, through })} testId="through" />}
@@ -132,7 +132,7 @@ function RevolveForm({ f, upd, modeOptions }: { f: RevolveFeature; upd: Upd; mod
   return (
     <>
       <Segmented label="Opération" value={f.mode} options={modeOptions(false)} onChange={(mode) => upd({ ...f, mode })} testId="mode" />
-      <ParamField label="Angle" value={f.angle} min={1} max={360} step={1} unit="°" testId="p-angle"
+      <ParamField label="Angle" value={f.angle} min={1} max={360} step={1} unit="°" testId="p-angle" bind={{ id: f.id, key: "angle" }}
         onLive={(v) => upd({ ...f, angle: Math.min(360, v) }, true)} onCommit={(v) => upd({ ...f, angle: Math.min(360, v) })} />
       <Segmented label="Axe de rotation (de l'esquisse)" value={f.axis} options={[{ value: "y", label: "Axe vertical" }, { value: "x", label: "Axe horizontal" }]} onChange={(axis) => upd({ ...f, axis })} testId="rev-axis" />
       <div class="hint">Le profil doit rester d'un seul côté de l'axe.</div>
@@ -159,26 +159,26 @@ function HoleForm({ f, upd }: { f: HoleFeature; upd: Upd }) {
   return (
     <>
       <Segmented label="Type" value={f.type} options={[{ value: "simple", label: "Simple" }, { value: "cbore", label: "Lamé" }, { value: "csink", label: "Fraisé" }]} onChange={(type) => upd({ ...f, type })} testId="hole-type" />
-      <ParamField label="Diamètre" value={f.dia} min={0.5} max={30} step={0.1} unit="mm" testId="p-dia"
+      <ParamField label="Diamètre" value={f.dia} min={0.5} max={30} step={0.1} unit="mm" testId="p-dia" bind={{ id: f.id, key: "dia" }}
         onLive={(x) => upd({ ...f, dia: x }, true)} onCommit={(x) => upd({ ...f, dia: x })} />
       <div class="chips" aria-label="Diamètres courants">
         {[3, 3.4, 4, 5, 6, 8, 10].map((d) => <button key={d} type="button" class={`chip${f.dia === d ? " on" : ""}`} onClick={() => upd({ ...f, dia: d })}>Ø{String(d).replace(".", ",")}</button>)}
       </div>
       <Toggle label="Trou traversant" on={f.depth === null} onChange={(t) => upd({ ...f, depth: t ? null : 10 })} testId="through" />
       {f.depth !== null && (
-        <ParamField label="Profondeur" value={f.depth} min={0.1} max={60} step={0.5} unit="mm" testId="p-depth"
+        <ParamField label="Profondeur" value={f.depth} min={0.1} max={60} step={0.5} unit="mm" testId="p-depth" bind={{ id: f.id, key: "depth" }}
           onLive={(x) => upd({ ...f, depth: x }, true)} onCommit={(x) => upd({ ...f, depth: x })} />
       )}
       {f.type === "cbore" && (
         <>
-          <ParamField label="Diamètre du lamage" value={f.cbDia} min={f.dia + 0.2} max={40} step={0.1} unit="mm" testId="p-cbdia"
+          <ParamField label="Diamètre du lamage" value={f.cbDia} min={f.dia + 0.2} max={40} step={0.1} unit="mm" testId="p-cbdia" bind={{ id: f.id, key: "cbDia" }}
             onLive={(x) => upd({ ...f, cbDia: x }, true)} onCommit={(x) => upd({ ...f, cbDia: x })} />
-          <ParamField label="Profondeur du lamage" value={f.cbDepth} min={0.1} max={30} step={0.1} unit="mm" testId="p-cbdepth"
+          <ParamField label="Profondeur du lamage" value={f.cbDepth} min={0.1} max={30} step={0.1} unit="mm" testId="p-cbdepth" bind={{ id: f.id, key: "cbDepth" }}
             onLive={(x) => upd({ ...f, cbDepth: x }, true)} onCommit={(x) => upd({ ...f, cbDepth: x })} />
         </>
       )}
       {f.type === "csink" && (
-        <ParamField label="Diamètre de la fraisure (90°)" value={f.cbDia} min={f.dia + 0.2} max={40} step={0.1} unit="mm" testId="p-csdia"
+        <ParamField label="Diamètre de la fraisure (90°)" value={f.cbDia} min={f.dia + 0.2} max={40} step={0.1} unit="mm" testId="p-csdia" bind={{ id: f.id, key: "cbDia" }}
           onLive={(x) => upd({ ...f, cbDia: x }, true)} onCommit={(x) => upd({ ...f, cbDia: x })} />
       )}
       <details class="more">
@@ -198,7 +198,7 @@ function FilletForm({ f, upd, minLen }: { f: FilletFeature; upd: Upd; minLen: nu
   return (
     <>
       <div class="hint">{f.edges.length} arête{f.edges.length > 1 ? "s" : ""} arrondie{f.edges.length > 1 ? "s" : ""}.</div>
-      <ParamField label="Rayon" value={f.r} min={0.1} max={Math.max(5, Math.min(30, minLen / 2))} step={0.1} unit="mm" testId="p-r"
+      <ParamField label="Rayon" value={f.r} min={0.1} max={Math.max(5, Math.min(30, minLen / 2))} step={0.1} unit="mm" testId="p-r" bind={{ id: f.id, key: "r" }}
         onLive={(r) => upd({ ...f, r }, true)} onCommit={(r) => upd({ ...f, r })} />
     </>
   );
@@ -208,7 +208,7 @@ function ChamferForm({ f, upd, minLen }: { f: ChamferFeature; upd: Upd; minLen: 
   return (
     <>
       <div class="hint">{f.edges.length} arête{f.edges.length > 1 ? "s" : ""} chanfreinée{f.edges.length > 1 ? "s" : ""}.</div>
-      <ParamField label="Distance" value={f.d} min={0.1} max={Math.max(5, Math.min(30, minLen / 2))} step={0.1} unit="mm" testId="p-d"
+      <ParamField label="Distance" value={f.d} min={0.1} max={Math.max(5, Math.min(30, minLen / 2))} step={0.1} unit="mm" testId="p-d" bind={{ id: f.id, key: "d" }}
         onLive={(d) => upd({ ...f, d }, true)} onCommit={(d) => upd({ ...f, d })} />
     </>
   );

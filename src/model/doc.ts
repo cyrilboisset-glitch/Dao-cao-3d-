@@ -1,10 +1,11 @@
 // Document helpers: creation, defaults, labels, validation of imported projects.
-import type {
+import type { Variable,
   DocumentModel, ExtrudeFeature, Feature, HoleFeature, PlaneDef, PrimitiveFeature, PrimitiveShape,
   RevolveFeature, SketchFeature, Vec3,
 } from "./types";
 import { DEFAULT_FILAMENT_ID, DEFAULT_PRINTER_ID } from "./profiles";
 import { newId } from "../sketch/entities";
+import { evaluate, isIdentifier, RESERVED, type VarMap } from "./expr";
 
 export const PROJECT_FORMAT = "dao-cao-3d-project";
 
@@ -165,6 +166,88 @@ export function parseProject(text: string): DocumentModel {
       printerId: typeof d.settings?.printerId === "string" ? d.settings.printerId : DEFAULT_PRINTER_ID,
       filamentId: typeof d.settings?.filamentId === "string" ? d.settings.filamentId : DEFAULT_FILAMENT_ID,
     },
-    features: d.features,
+    features: d.features.map((f) => {
+      if (f.bind === undefined) return f;
+      const bind = typeof f.bind === "object" && f.bind ? Object.fromEntries(Object.entries(f.bind).filter(([k, v]) => k in PARAMS && typeof v === "string")) : {};
+      return { ...f, bind };
+    }),
+    variables: cleanVariables(d.variables),
   };
+}
+
+function cleanVariables(raw: unknown): Variable[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) throw new Error("Les variables du projet sont endommagées.");
+  const vars = raw.map((v) => ({ name: String((v as Variable)?.name ?? ""), expr: String((v as Variable)?.expr ?? "") }));
+  const problem = variableProblem(vars);
+  if (problem) throw new Error(`Variables du projet : ${problem}`);
+  return vars;
+}
+
+// ------------------------------------------------------------ named variables --
+
+/** Numeric parameters that can be driven by a variable. `scale`: displayed value = stored value × scale (diameter vs radius). */
+export const PARAMS: Record<string, { get: (f: Feature) => number | undefined; set: (f: Feature, v: number) => Feature }> = {
+  dist: { get: (f) => (f.kind === "extrude" ? f.dist : undefined), set: (f, v) => (f.kind === "extrude" ? { ...f, dist: v } : f) },
+  angle: { get: (f) => (f.kind === "revolve" ? f.angle : undefined), set: (f, v) => (f.kind === "revolve" ? { ...f, angle: v } : f) },
+  dia: { get: (f) => (f.kind === "hole" ? f.dia : undefined), set: (f, v) => (f.kind === "hole" ? { ...f, dia: v } : f) },
+  depth: { get: (f) => (f.kind === "hole" ? f.depth ?? undefined : undefined), set: (f, v) => (f.kind === "hole" ? { ...f, depth: v } : f) },
+  cbDia: { get: (f) => (f.kind === "hole" ? f.cbDia : undefined), set: (f, v) => (f.kind === "hole" ? { ...f, cbDia: v } : f) },
+  cbDepth: { get: (f) => (f.kind === "hole" ? f.cbDepth : undefined), set: (f, v) => (f.kind === "hole" ? { ...f, cbDepth: v } : f) },
+  r: { get: (f) => (f.kind === "fillet" ? f.r : undefined), set: (f, v) => (f.kind === "fillet" ? { ...f, r: v } : f) },
+  d: { get: (f) => (f.kind === "chamfer" ? f.d : undefined), set: (f, v) => (f.kind === "chamfer" ? { ...f, d: v } : f) },
+};
+for (const k of ["w", "d", "h"] as const) {
+  PARAMS[`p.${k}`] = {
+    get: (f) => (f.kind === "primitive" ? f.p[k] : undefined),
+    set: (f, v) => (f.kind === "primitive" ? { ...f, p: { ...f.p, [k]: v } } : f),
+  };
+}
+// Cylinder, sphere and cone show a diameter but store a radius.
+for (const k of ["r", "r2"] as const) {
+  PARAMS[`p.${k}`] = {
+    get: (f) => (f.kind === "primitive" && f.p[k] !== undefined ? f.p[k]! * 2 : undefined),
+    set: (f, v) => (f.kind === "primitive" ? { ...f, p: { ...f.p, [k]: v / 2 } } : f),
+  };
+}
+
+/** Evaluates all variables. Returns the values and one error message per broken variable. */
+export function variableValues(doc: DocumentModel): { values: VarMap; errors: Record<string, string> } {
+  const values: VarMap = {};
+  const errors: Record<string, string> = {};
+  for (const v of doc.variables ?? []) {
+    try { values[v.name] = evaluate(v.expr, values); } catch (e) { errors[v.name] = (e as Error).message; }
+  }
+  return { values, errors };
+}
+
+/** Re-evaluates every bound parameter and writes the numbers into the features. Bindings that fail keep their last value. */
+export function applyBindings(doc: DocumentModel): DocumentModel {
+  const { values } = variableValues(doc);
+  let changed = false;
+  const features = doc.features.map((f) => {
+    if (!f.bind) return f;
+    let out = f;
+    for (const [key, expr] of Object.entries(f.bind)) {
+      const p = PARAMS[key];
+      if (!p || p.get(out) === undefined) continue;
+      let v: number;
+      try { v = evaluate(expr, values); } catch { continue; }
+      if (v > 0 || key === "angle") { if (Math.abs((p.get(out) ?? 0) - v) > 1e-12) { out = p.set(out, v); changed = true; } }
+    }
+    return out;
+  });
+  return changed ? { ...doc, features } : doc;
+}
+
+/** Why a variable list is not acceptable, or null. */
+export function variableProblem(vars: Variable[]): string | null {
+  const seen = new Set<string>();
+  for (const v of vars) {
+    if (!isIdentifier(v.name)) return `Nom invalide : « ${v.name} » (lettres, chiffres et _, sans espace, sans chiffre au début).`;
+    if (RESERVED.has(v.name)) return `« ${v.name} » est réservé (fonction ou constante).`;
+    if (seen.has(v.name)) return `Le nom « ${v.name} » est utilisé deux fois.`;
+    seen.add(v.name);
+  }
+  return null;
 }

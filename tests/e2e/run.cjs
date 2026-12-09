@@ -902,6 +902,79 @@ async function main() {
     await click(p, "sketch-done");
     await settle(p);
 
+    // ---- named variables
+    section("Variables nommées");
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    await click(p, "project-new");
+    await settle(p);
+    await click(p, "menu-btn");
+    await click(p, "menu-variables");
+    await click(p, "var-add");
+    await p.fill(T("var-name-0"), "largeur");
+    await p.fill(T("var-expr-0"), "40");
+    await click(p, "var-add");
+    await p.fill(T("var-name-1"), "moitie");
+    await p.fill(T("var-expr-1"), "largeur / 2");
+    check("aperçu de la formule", (await p.locator(T("var-val-1")).innerText()).includes("20"), await p.locator(T("var-val-1")).innerText());
+    await click(p, "var-add");
+    await p.fill(T("var-name-2"), "mauvais");
+    await p.fill(T("var-expr-2"), "inconnue + 1");
+    await click(p, "var-apply");
+    check("formule invalide refusée avec un message", await p.locator(T("var-error")).count() === 1);
+    await click(p, "var-del-2");
+    await click(p, "var-apply");
+    await settle(p);
+    check("variables enregistrées", await p.evaluate(() => (window.__app.doc.variables || []).length) === 2);
+    await click(p, "tool-shapes");
+    await click(p, "shape-box");
+    await settle(p);
+    await click(p, "p-w-fx");
+    await p.fill(T("fx-input"), "largeur");
+    await click(p, "fx-ok");
+    await settle(p);
+    let vm = await mesh(p);
+    check("largeur liée à la variable (40 mm)", vm && approx(size(vm)[0], 40, 1e-3), vm && size(vm).join());
+    check("le champ est verrouillé quand il est lié", await p.locator(`${T("p-w")} input[type=text]`).isDisabled());
+    await click(p, "p-d-fx");
+    await p.fill(T("fx-input"), "moitie + 5");
+    await click(p, "fx-ok");
+    await settle(p);
+    vm = await mesh(p);
+    check("profondeur = moitie + 5 = 25 mm", vm && approx(size(vm)[1], 25, 1e-3), vm && size(vm).join());
+    await click(p, "p-h-fx");
+    await p.fill(T("fx-input"), "1/0");
+    await click(p, "fx-ok");
+    check("liaison invalide refusée (division par zéro)", await p.locator(`${T("fx-edit")} [role=alert]`).count() === 1);
+    await click(p, "edit-ok");
+    await settle(p);
+    // change the variable: the part follows
+    await click(p, "menu-btn");
+    await click(p, "menu-variables");
+    await p.fill(T("var-expr-0"), "60");
+    await click(p, "var-apply");
+    await settle(p);
+    vm = await mesh(p);
+    check("changer la variable met la pièce à jour (60 × 35)", vm && approx(size(vm)[0], 60, 1e-3) && approx(size(vm)[1], 35, 1e-3), vm && size(vm).join());
+    // a used variable cannot be deleted
+    await click(p, "menu-btn");
+    await click(p, "menu-variables");
+    await click(p, "var-del-1");
+    check("variable utilisée : suppression refusée", await p.locator(T("var-error")).count() === 1 && await p.locator(T("var-name-1")).count() === 1);
+    await p.keyboard.press("Escape");
+    // undo goes back one variable change, redo forward
+    await p.keyboard.press("Control+z");
+    await settle(p);
+    vm = await mesh(p);
+    check("annuler : retour à 40 × 25", vm && approx(size(vm)[0], 40, 1e-3) && approx(size(vm)[1], 25, 1e-3), vm && size(vm).join());
+    // survives a reload
+    await p.waitForTimeout(1200);
+    await p.reload();
+    await p.waitForFunction(() => window.__app && window.__app.engineReady, null, { timeout: 60000 });
+    await settle(p);
+    vm = await mesh(p);
+    check("rechargement : variables et liaisons conservées", vm && approx(size(vm)[0], 40, 1e-3) && (await p.evaluate(() => window.__app.doc.variables.length)) === 2, vm && size(vm).join());
+
     // ---- robustness: refused operations and broken dependencies
     section("Robustesse : opérations refusées, dépendances cassées");
     await click(p, "menu-btn");
@@ -919,7 +992,7 @@ async function main() {
     await tapEdge(p, (e) => Math.abs(e.length - 20) < 1e-3 && Math.abs(e.mid[2] - 10) < 1e-3 && e.mid[0] > 9 && e.mid[1] > 9);
     await click(p, "act-fillet");
     await settle(p);
-    await setParam(p, "p-r", 15);
+    await setParam(p, "p-r", 25); // larger than the 20 mm cube: always refused, whatever the number of edges selected
     check("rayon trop grand : message d'erreur affiché", await p.locator(T("edit-error")).count() === 1);
     check("rayon trop grand : Valider désactivé", await p.locator(T("edit-ok")).isDisabled());
     const stillThere = await mesh(p);

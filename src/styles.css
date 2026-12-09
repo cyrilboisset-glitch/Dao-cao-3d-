@@ -192,3 +192,15 @@ details.more summary { cursor: pointer; color: var(--mut); font-size: 13px; min-
 .measure-label { position: absolute; z-index: 3; transform: translate(-50%, -140%); pointer-events: none; background: rgba(255,210,63,.96); color: #1a1300; font-weight: 700; font-size: 13px; padding: 2px 8px; border-radius: 6px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
 .icon-btn.star.on svg { fill: currentColor; }
 .sheet-body section + section { margin-top: 18px; }
+
+/* named variables */
+.fx-btn { min-width: 36px; min-height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--txt); font: italic 600 16px serif; }
+.fx-btn.on { background: var(--acc); color: #fff; border-color: transparent; }
+.fx-expr { font-size: 13px; color: var(--acc); margin: 2px 0 4px; font-family: ui-monospace, monospace; }
+.fx-edit { margin: 6px 0; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
+.fx-edit .fx-input { width: 100%; text-align: left; box-sizing: border-box; }
+.fx-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.var-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto auto; gap: 6px; align-items: center; margin: 6px 0; }
+.var-row input { width: 100%; text-align: left; box-sizing: border-box; }
+.var-val { font-family: ui-monospace, monospace; font-size: 13px; color: var(--muted, #9db0d6); min-width: 52px; text-align: right; }
+.var-bad { color: #ff7b72; font-size: 12px; grid-column: 1 / -1; }

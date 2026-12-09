@@ -1,13 +1,14 @@
 // Application state and actions. The UI reads `state` (via useApp) and calls the actions.
 import { useEffect, useState } from "preact/hooks";
 import { EngineClient } from "./engine/client";
-import type { ComputeResult, DocumentModel, EdgeRef, Feature, PlaneDef, PrimitiveShape, SketchEntity, Vec3 } from "./model/types";
+import type { ComputeResult, DocumentModel, EdgeRef, Feature, PlaneDef, PrimitiveShape, SketchEntity, Variable, Vec3 } from "./model/types";
 import {
-  createDoc, defaultExtrude, defaultHole, defaultPrimitive, defaultRevolve, defaultSketch, featureLabel, getFeature,
+  applyBindings, variableProblem, variableValues, createDoc, defaultExtrude, defaultHole, defaultPrimitive, defaultRevolve, defaultSketch, featureLabel, getFeature,
   parseProject, planeFromFace, replaceFeature, serializeProject, usedSketches, withFeatures,
 } from "./model/doc";
 import { DEFAULT_FILAMENT_ID } from "./model/profiles";
 import { analyzeProfile } from "./sketch/profile";
+import { evaluate, usedNames } from "./model/expr";
 import { newId } from "./sketch/entities";
 import * as storage from "./storage";
 import { DEFAULT_SETTINGS, type ProjectSummary, type UserSettings } from "./storage";
@@ -16,7 +17,7 @@ export interface Selection { faces: number[]; edges: number[] }
 export interface EditSession { featureId: string; isNew: boolean; base: DocumentModel }
 export interface SketchSession { featureId: string; isNew: boolean; base: DocumentModel; plane: PlaneDef }
 export interface MeasureState { mode: "distance" | "angle" | "box"; points: Vec3[] }
-export type DialogName = null | "projects" | "export" | "settings" | "help" | "views" | "shapes" | "planes" | "menu";
+export type DialogName = null | "projects" | "export" | "settings" | "help" | "views" | "shapes" | "planes" | "menu" | "variables";
 export interface Toast { id: number; text: string; kind: "info" | "error" | "ok" }
 export type SaveState = "saved" | "saving" | "unsaved" | "error";
 
@@ -247,7 +248,7 @@ export function editFeature(id: string) {
 /** Live parameter change inside an edit session. `live` = still dragging (cheap mesh). */
 export function updateFeature(f: Feature, live = false) {
   if (!state.edit) return;
-  set({ doc: replaceFeature(state.doc, f) });
+  set({ doc: applyBindings(replaceFeature(state.doc, f)) });
   recompute(live ? "draft" : "fine");
 }
 
@@ -520,4 +521,50 @@ export async function boot() {
   const flush = () => void saveNow();
   document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush());
   addEventListener("pagehide", flush);
+}
+
+// ----------------------------------------------------------------- variables --
+
+/** Where a variable is used: other variables' expressions and bound parameters. */
+export function variableUses(doc: DocumentModel, name: string): string[] {
+  const uses: string[] = [];
+  for (const v of doc.variables ?? []) if (v.name !== name && usedNames(v.expr).includes(name)) uses.push(`variable ${v.name}`);
+  for (const f of doc.features) for (const e of Object.values(f.bind ?? {})) if (usedNames(e).includes(name)) uses.push(featureLabel(f));
+  return uses;
+}
+
+/** Replaces the variable list (one undo step). Returns a French error message, or null when accepted. */
+export function setVariables(vars: Variable[]): string | null {
+  if (state.edit || state.sketch) return "Terminez d'abord l'opération en cours.";
+  const problem = variableProblem(vars);
+  if (problem) return problem;
+  const next = { ...state.doc, variables: vars, updatedAt: Date.now() };
+  // a removed or renamed variable must not leave a parameter pointing at nothing
+  for (const old of state.doc.variables ?? []) {
+    if (vars.some((v) => v.name === old.name)) continue;
+    const uses = variableUses(state.doc, old.name);
+    if (uses.length) return `« ${old.name} » est encore utilisée par : ${[...new Set(uses)].join(", ")}.`;
+  }
+  commit(applyBindings(next));
+  return null;
+}
+
+/** Binds a parameter of a feature to an expression (or frees it with null). Returns an error message, or null. */
+export function bindParam(featureId: string, key: string, expr: string | null): string | null {
+  const f = getFeature(state.doc, featureId);
+  if (!f) return "Opération introuvable.";
+  const bind = { ...(f.bind ?? {}) };
+  if (expr === null) delete bind[key];
+  else {
+    const { values } = variableValues(state.doc);
+    try {
+      const v = evaluate(expr, values);
+      if (!(v > 0) && key !== "angle") return "La valeur doit être positive.";
+    } catch (e) { return (e as Error).message; }
+    bind[key] = expr;
+  }
+  const nf = { ...f, bind: Object.keys(bind).length ? bind : undefined } as Feature;
+  if (state.edit) updateFeature(nf);
+  else commit(applyBindings(replaceFeature(state.doc, nf)));
+  return null;
 }

@@ -40,6 +40,7 @@ export const IFolder = mk(<path d="M3 6h6l2 2h10v11H3z" />);
 export const IStar = mk(<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" />);
 export const IHelp = mk(<><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01" /></>);
 export const IWarn = mk(<><path d="M12 3 2 20h20z" /><path d="M12 10v4M12 17h.01" /></>);
+export const IVar = mk(<><path d="M5 5l4 14M15 5l-4 14M4 10h16M3 15h16" /></>);
 export const ISettings = mk(<><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" /></>);
 export const ICopy = mk(<><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></>);
 export const ISphere = mk(<><circle cx="12" cy="12" r="8" /><ellipse cx="12" cy="12" rx="8" ry="3" opacity=".5" /></>);

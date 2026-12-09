@@ -2,14 +2,16 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   duplicateProject, engine, installApp, exportProjectText, importProjectText, newProject, openProject, openSketch, removeProject, requestView,
-  set, setFilament, startPrimitive, state, toast, useApp, type ViewName, refreshProjects,
+  set, setFilament, setVariables, variableUses, startPrimitive, state, toast, useApp, type ViewName, refreshProjects,
 } from "../app";
 import { PLANES } from "../model/doc";
+import { evaluate } from "../model/expr";
+import type { Variable } from "../model/types";
 import { DEFAULT_FILAMENTS, PRINTERS, type FilamentProfile } from "../model/profiles";
 import { saveSettings } from "../storage";
 import { Btn, Sheet } from "./components";
 import {
-  ICamera, ICone, ICopy, ICube, ICylinder, IDownload, IFolder, IHelp, IPlus, ISettings, ISphere, IStar, ITrash, IUpload, IWarn, ICheck,
+  IVar, ICamera, ICone, ICopy, ICube, ICylinder, IDownload, IFolder, IHelp, IPlus, ISettings, ISphere, IStar, ITrash, IUpload, IWarn, ICheck,
 } from "./icons";
 import { viewerInstance } from "./ViewerPane";
 
@@ -27,6 +29,7 @@ export function Dialogs() {
     case "export": return <ExportDialog />;
     case "settings": return <SettingsDialog />;
     case "help": return <HelpDialog />;
+    case "variables": return <VariablesDialog />;
     default: return null;
   }
 }
@@ -82,12 +85,13 @@ function ViewsSheet() {
 
 function MenuSheet() {
   const app = useApp();
-  const go = (d: "projects" | "export" | "settings" | "help") => set({ dialog: d });
+  const go = (d: "projects" | "export" | "settings" | "help" | "variables") => set({ dialog: d });
   return (
     <Sheet title="Menu" onClose={close} testId="menu-sheet">
       <div class="list">
         <button class="list-item row-i" onClick={() => go("projects")} data-testid="menu-projects"><IFolder /><span><b>Projets</b><small>Ouvrir, créer, dupliquer, supprimer</small></span></button>
         <button class="list-item row-i" onClick={() => go("export")} data-testid="menu-export"><IDownload /><span><b>Exporter</b><small>Fichier STL pour l'impression, image, projet</small></span></button>
+        <button class="list-item row-i" onClick={() => go("variables")} data-testid="menu-variables"><IVar /><span><b>Variables</b><small>Noms et formules pour piloter les cotes{(state.doc.variables ?? []).length ? ` · ${(state.doc.variables ?? []).length}` : ""}</small></span></button>
         <button class="list-item row-i" onClick={() => go("settings")} data-testid="menu-settings"><ISettings /><span><b>Filament et imprimante</b><small>{filamentName(state.doc.settings.filamentId)} · {PRINTERS[0].name}</small></span></button>
         {app.canInstall && (
           <button class="list-item row-i" onClick={() => { close(); void installApp(); }} data-testid="menu-install"><IDownload /><span><b>Installer l'application</b><small>Icône sur l'écran d'accueil, fonctionne hors ligne</small></span></button>
@@ -345,3 +349,50 @@ function HelpDialog() {
   );
 }
 
+
+// ------------------------------------------------------------------ variables --
+
+function VariablesDialog() {
+  const app = useApp();
+  const [rows, setRows] = useState<Variable[]>(() => (app.doc.variables ?? []).map((v) => ({ ...v })));
+  const [error, setError] = useState("");
+  // live preview of each row, using the rows above it
+  const values: { v?: number; err?: string }[] = [];
+  const acc: Record<string, number> = {};
+  for (const r of rows) {
+    try { const v = evaluate(r.expr, acc); acc[r.name] = v; values.push({ v }); } catch (e) { values.push({ err: (e as Error).message }); }
+  }
+  const edit = (i: number, patch: Partial<Variable>) => { setRows(rows.map((r, k) => (k === i ? { ...r, ...patch } : r))); setError(""); };
+  const apply = () => {
+    const bad = values.findIndex((x) => x.err);
+    if (bad >= 0) return setError(`« ${rows[bad].name || "?"} » : ${values[bad].err}`);
+    const err = setVariables(rows.map((r) => ({ name: r.name.trim(), expr: r.expr.trim() })));
+    if (err) setError(err);
+    else close();
+  };
+  const remove = (i: number) => {
+    const uses = variableUses(state.doc, rows[i].name);
+    if (uses.length) return setError(`« ${rows[i].name} » est utilisée par : ${[...new Set(uses)].join(", ")}.`);
+    setRows(rows.filter((_, k) => k !== i));
+    setError("");
+  };
+  return (
+    <Sheet title="Variables" onClose={close} wide testId="variables-dialog">
+      <p class="hint">Donnez un nom à une cote (ex. <code>largeur = 40</code>), puis liez-la avec le bouton <b>ƒ</b> d'un réglage. Une formule peut utiliser les variables du dessus : <code>trou = largeur / 4</code>. Fonctions : min, max, abs, sqrt, round, sin, cos (en degrés), pi.</p>
+      {rows.map((r, i) => (
+        <div class="var-row" key={i}>
+          <input type="text" value={r.name} placeholder="nom" aria-label="Nom de la variable" data-testid={`var-name-${i}`} onInput={(e) => edit(i, { name: (e.target as HTMLInputElement).value })} />
+          <input type="text" value={r.expr} placeholder="valeur ou formule" aria-label="Valeur" inputMode="decimal" data-testid={`var-expr-${i}`} onInput={(e) => edit(i, { expr: (e.target as HTMLInputElement).value })} />
+          <span class="var-val" data-testid={`var-val-${i}`}>{values[i]?.v !== undefined ? `= ${fmt(values[i].v!, 3)}` : ""}</span>
+          <button class="icon-btn" onClick={() => remove(i)} aria-label={`Supprimer ${r.name}`} data-testid={`var-del-${i}`}><ITrash size={18} /></button>
+          {values[i]?.err && <div class="var-bad">{values[i].err}</div>}
+        </div>
+      ))}
+      {error && <div class="feature-err" role="alert" data-testid="var-error">{error}</div>}
+      <div class="fx-actions">
+        <Btn onClick={() => setRows([...rows, { name: "", expr: "" }])} testId="var-add"><IPlus size={18} />Ajouter une variable</Btn>
+        <Btn primary onClick={apply} testId="var-apply"><ICheck size={18} />Appliquer</Btn>
+      </div>
+    </Sheet>
+  );
+}

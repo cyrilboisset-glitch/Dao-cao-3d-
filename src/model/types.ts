@@ -49,6 +49,8 @@ interface FeatureBase {
   id: string;
   /** Optional user label. */
   name?: string;
+  /** Parameters driven by an expression over the named variables (key as in doc.ts PARAMS). The numeric value stored in the feature is the last evaluation. */
+  bind?: Record<string, string>;
 }
 
 export interface PrimitiveFeature extends FeatureBase {
@@ -146,6 +148,14 @@ export interface DocumentModel {
   updatedAt: number;
   settings: DocSettings;
   features: Feature[];
+  /** Named variables, evaluated in order (a variable may use the ones above it). */
+  variables?: Variable[];
+}
+
+export interface Variable {
+  name: string;
+  /** Number or expression, e.g. "largeur*2+3". */
+  expr: string;
 }
 
 // ------------------------------------------------------- engine results -----

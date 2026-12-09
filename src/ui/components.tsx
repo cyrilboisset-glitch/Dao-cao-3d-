@@ -1,6 +1,8 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { IClose } from "./icons";
+import { bindParam, state } from "../app";
+import { getFeature } from "../model/doc";
 
 /** Parses a number typed by a French user (accepts "," or "." as decimal separator). */
 export function parseNum(text: string): number | null {
@@ -30,6 +32,8 @@ interface ParamProps {
   testId?: string;
   disabled?: boolean;
   hint?: string;
+  /** Lets the user drive this value from a named variable ("ƒ" button). */
+  bind?: { id: string; key: string };
 }
 
 /** Slider with live preview AND a numeric field (opens the numeric keypad on phones). */
@@ -42,6 +46,17 @@ export function ParamField(p: ParamProps) {
   useEffect(() => {
     if (!editing.current) setText(show(p.value, dec));
   }, [p.value, dec]);
+  const boundExpr = p.bind ? getFeature(state.doc, p.bind.id)?.bind?.[p.bind.key] : undefined;
+  const [fx, setFx] = useState(false);
+  const [fxText, setFxText] = useState("");
+  const [fxErr, setFxErr] = useState("");
+  const names = (state.doc.variables ?? []).map((v) => v.name);
+  const applyFx = () => {
+    const err = bindParam(p.bind!.id, p.bind!.key, fxText.trim());
+    setFxErr(err ?? "");
+    if (!err) setFx(false);
+  };
+  const locked = p.disabled || boundExpr !== undefined;
   const max = Math.max(p.max, p.value * 1.25);
   const slider = Math.min(Math.max(p.value, min), max);
 
@@ -66,7 +81,7 @@ export function ParamField(p: ParamProps) {
             inputMode="decimal"
             enterKeyHint="done"
             value={text}
-            disabled={p.disabled}
+            disabled={locked}
             aria-label={p.label}
             onFocus={(e) => { editing.current = true; (e.target as HTMLInputElement).select(); }}
             onInput={(e) => setText((e.target as HTMLInputElement).value)}
@@ -83,8 +98,30 @@ export function ParamField(p: ParamProps) {
             }}
           />
           {p.unit && <span class="unit">{p.unit}</span>}
+          {p.bind && (
+            <button type="button" class={`fx-btn${boundExpr !== undefined ? " on" : ""}`} data-testid={p.testId ? `${p.testId}-fx` : undefined}
+              aria-label={`Variable pour ${p.label}`} aria-pressed={boundExpr !== undefined}
+              onClick={() => { setFxText(boundExpr ?? ""); setFxErr(""); setFx(!fx); }}>ƒ</button>
+          )}
         </span>
       </label>
+      {boundExpr !== undefined && !fx && <div class="fx-expr" data-testid="fx-expr">= {boundExpr}</div>}
+      {fx && p.bind && (
+        <div class="fx-edit" data-testid="fx-edit">
+          <input type="text" class="fx-input" value={fxText} placeholder="ex. largeur*2+3" data-testid="fx-input"
+            onInput={(e) => setFxText((e.target as HTMLInputElement).value)}
+            onKeyDown={(e) => { if (e.key === "Enter") applyFx(); }} />
+          {names.length > 0 && (
+            <div class="chips">{names.map((n) => <button key={n} type="button" class="chip" onClick={() => setFxText(fxText + n)}>{n}</button>)}</div>
+          )}
+          {fxErr && <div class="feature-err" role="alert">{fxErr}</div>}
+          <div class="fx-actions">
+            <button type="button" class="btn primary" onClick={applyFx} data-testid="fx-ok">Lier</button>
+            {boundExpr !== undefined && <button type="button" class="btn" onClick={() => { bindParam(p.bind!.id, p.bind!.key, null); setFx(false); }} data-testid="fx-free">Délier</button>}
+            <button type="button" class="btn" onClick={() => setFx(false)}>Fermer</button>
+          </div>
+        </div>
+      )}
       <input
         class="range"
         type="range"
@@ -92,7 +129,7 @@ export function ParamField(p: ParamProps) {
         max={max}
         step={step}
         value={slider}
-        disabled={p.disabled}
+        disabled={locked}
         aria-label={`${p.label} (curseur)`}
         onInput={(e) => p.onLive?.(Number((e.target as HTMLInputElement).value))}
         onChange={(e) => p.onCommit(Number((e.target as HTMLInputElement).value))}
