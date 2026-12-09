@@ -1,15 +1,17 @@
 // Builds OpenCascade shapes from features (via Replicad). Runs in the worker and in Node tests.
 import {
-  Plane, draw, drawCircle, drawEllipse, drawPolysides, genericSweep, makeCylinder, makeBaseBox, makeHelix, makeSphere, measureVolume,
+  Plane, draw, drawText, drawCircle, drawEllipse, drawPolysides, genericSweep, makeCylinder, makeBaseBox, makeHelix, makeSphere, measureVolume,
   type Drawing, type Edge, type Face, type Shape3D, type Sketch,
 } from "replicad";
 import type {
   BoolMode, EdgeRef, ExtrudeFeature, FilletFeature, ChamferFeature, HoleFeature, PlaneDef,
-  FaceRef, PatternFeature, PrimitiveFeature, ShellFeature, ThreadFeature, RevolveFeature, SketchFeature, Vec3,
+  FaceRef, TextFeature, PatternFeature, PrimitiveFeature, ShellFeature, ThreadFeature, RevolveFeature, SketchFeature, Vec3,
 } from "../model/types";
 import { THREAD_PROFILES, externalShift, internalShift, threadDepth, type ThreadProfile } from "../model/threads";
 import { holeThreadInfo } from "../model/pairing";
 import { isWatertightShape } from "./mesh";
+import { FONT_FAMILY, getFont, measureText } from "../text/font";
+import { CAP, fitText, type Layout } from "../text/layout";
 import { analyzeProfile, orderProfile, type Loop } from "../sketch/profile";
 import { same } from "../sketch/geometry";
 
@@ -512,4 +514,68 @@ export function buildShell(shape: Shape3D, f: ShellFeature): Shape3D {
   } catch {
     throw new FeatureError("Épaisseur trop grande pour cette pièce : réduisez-la.");
   }
+}
+
+/** Region of a text feature after its rotation: the axes and the size actually used. */
+export function textFrame(f: TextFeature) {
+  const r = f.region;
+  const a = (f.rot * Math.PI) / 180;
+  const c = Math.round(Math.cos(a)), s = Math.round(Math.sin(a));
+  const u: Vec3 = [c * r.u[0] + s * r.v[0], c * r.u[1] + s * r.v[1], c * r.u[2] + s * r.v[2]];
+  const v: Vec3 = [-s * r.u[0] + c * r.v[0], -s * r.u[1] + c * r.v[1], -s * r.u[2] + c * r.v[2]];
+  const swap = f.rot === 90 || f.rot === 270;
+  const w = swap ? r.h : r.w, h = swap ? r.w : r.h;
+  const m = Math.max(0, f.margin);
+  return { u, v, n: r.n, w, h, usableW: w - 2 * m, usableH: h - 2 * m, m };
+}
+
+export function layoutOfText(f: TextFeature): Layout {
+  const fr = textFrame(f);
+  if (!(fr.usableW > 0.5 && fr.usableH > 0.5)) throw new FeatureError("La zone du texte est trop petite : réduisez la marge.");
+  const opt = { lineSpacing: Math.max(0.8, f.lineSpacing), letterSpacing: f.letterSpacing };
+  return fitText(f.text, fr.usableW, fr.usableH, measureText, opt, f.auto ? undefined : need(f.size, "La taille du texte"));
+}
+
+/** Writes a text on a flat face: letters are extruded along the face normal and fused (raised) or cut (engraved). */
+export function buildText(prev: Shape3D | null, f: TextFeature): { shape: Shape3D; note: string } {
+  const font = getFont();
+  if (!font) throw new FeatureError("La police du texte n'est pas encore chargée : réessayez dans un instant.");
+  if (!prev) throw new FeatureError("Il faut un volume pour y écrire un texte.");
+  if (!f.text.trim()) throw new FeatureError("Saisissez un texte.");
+  const depth = need(f.depth, "La hauteur du texte");
+  if (depth <= 0) throw new FeatureError("La hauteur du texte doit être positive.");
+  const fr = textFrame(f);
+  const lay = layoutOfText(f);
+  if (!lay.fits) throw new FeatureError("Le texte ne tient pas dans la zone, même à la plus petite taille : agrandissez la zone, réduisez la marge ou raccourcissez le texte.");
+  const left = -fr.usableW / 2;
+  const top = f.valign === "top" ? fr.usableH / 2 : f.valign === "bottom" ? -fr.usableH / 2 + lay.blockH : lay.blockH / 2;
+  let ink: Drawing | null = null;
+  // replicad's drawText negates startX (the path is mirrored), hence the minus signs below
+  const add = (d: Drawing) => { ink = ink ? ink.fuse(d) : d; };
+  lay.lines.forEach((line, i) => {
+    if (!line.trim()) return;
+    const y = top - CAP * lay.size - i * lay.lineH;
+    const w = lay.widths[i];
+    const x0 = f.align === "left" ? left : f.align === "right" ? left + fr.usableW - w : -w / 2;
+    if (f.letterSpacing === 0) {
+      add(drawText(line, { fontSize: lay.size, startX: -x0, startY: y, fontFamily: FONT_FAMILY }));
+      return;
+    }
+    const chars = [...line];
+    chars.forEach((ch, k) => {
+      if (!ch.trim()) return;
+      const x = x0 + measureText(chars.slice(0, k).join(""), lay.size) + k * f.letterSpacing * lay.size;
+      add(drawText(ch, { fontSize: lay.size, startX: -x, startY: y, fontFamily: FONT_FAMILY }));
+    });
+  });
+  if (!ink) throw new FeatureError("Ce texte ne contient aucun caractère visible.");
+  const eps = 0.05;
+  const base: Vec3 = f.mode === "raised"
+    ? [f.region.o[0] - fr.n[0] * eps, f.region.o[1] - fr.n[1] * eps, f.region.o[2] - fr.n[2] * eps]
+    : [f.region.o[0] - fr.n[0] * depth, f.region.o[1] - fr.n[1] * depth, f.region.o[2] - fr.n[2] * depth];
+  const sk = (ink as Drawing).sketchOnPlane(new Plane(base, fr.u, fr.n)) as unknown as { extrude(h: number): Shape3D };
+  const tool = sk.extrude(depth + eps);
+  const shape = combine(prev, tool, f.mode === "raised" ? "union" : "cut");
+  const nl = lay.lines.length;
+  return { shape, note: `Taille ${Math.round(lay.size * 100) / 100} mm · ${nl} ligne${nl > 1 ? "s" : ""}` };
 }

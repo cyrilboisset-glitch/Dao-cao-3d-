@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
-  clearSelection, fitView, requestView, set, setSelection, startChamfer, startFillet, startHead, startHole, startBoreTap, startShell, startThread, openSketch, state, toast,
+  clearSelection, fitView, requestView, set, setSelection, startChamfer, startFillet, startHead, startHole, startBoreTap, startShell, startText, startThread, openSketch, state, toast,
   useApp, type MeasureState,
 } from "../app";
 import { Viewer, type PickResult, type SketchLines, type SnapResult } from "./viewer";
@@ -10,7 +10,8 @@ import { boreFace, circleFace, rodFace, roundFaceCentre } from "../model/rodpart
 import { entityPaths } from "../sketch/entities";
 import type { Vec3 } from "../model/types";
 import { Btn } from "./components";
-import { ICheck, IClose, IChamfer, ICube, ICylinder, IFillet, IFit, IHole, ISketch } from "./icons";
+import { textTriangles } from "../model/textface";
+import { ICheck, IClose, IChamfer, ICube, ICylinder, IFillet, IFit, IHole, ISketch, IText } from "./icons";
 
 const fmt1 = (v: number) => (Math.round(v * 100) / 100).toString().replace(".", ",");
 
@@ -63,7 +64,14 @@ export function ViewerPane() {
   }, [app.edit?.featureId, app.showHistory, !!app.measure]);
 
   // ---- state -> viewer --------------------------------------------------------
-  useEffect(() => { viewer.current?.setMesh(app.result?.mesh ?? null); }, [app.result]);
+  useEffect(() => {
+    const m = app.result?.mesh ?? null;
+    viewer.current?.setMesh(m);
+    // letters of the texts get their own colour on screen (the STL carries no colour)
+    const tris: number[] = [];
+    if (m) for (const f of app.doc.features) if (f.kind === "text" && !f.suppressed && app.result?.statuses[f.id]?.ok) for (const t of textTriangles(m, f)) tris.push(t);
+    viewer.current?.setTint(tris);
+  }, [app.result]);
   useEffect(() => { viewer.current?.setReference(app.reference?.mesh.positions ?? null); }, [app.reference]);
   useEffect(() => { viewer.current?.setSelection(app.selection); }, [app.selection, app.result]);
   useEffect(() => { if (app.fitTick) viewer.current?.frameNow(); }, [app.fitTick]);
@@ -186,6 +194,7 @@ export function ViewerPane() {
             <>
               <button role="menuitem" onClick={() => startHole(sel.faces[0], state.tapPoint)} data-testid="act-hole"><IHole />Trou</button>
               <button role="menuitem" onClick={() => startShell(sel.faces[0])} data-testid="act-shell"><IChamfer />Coque</button>
+              <button role="menuitem" onClick={() => startText(sel.faces[0])} data-testid="act-text"><IText />Texte sur la face</button>
             </>
           )}
           <button role="menuitem" class="ghost" onClick={clearSelection} data-testid="act-clear"><IClose />Désélectionner</button>

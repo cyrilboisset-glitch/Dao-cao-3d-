@@ -3,6 +3,7 @@
 import opencascade from "replicad-opencascadejs";
 import wasmUrl from "replicad-opencascadejs/wasm?url";
 import { setOC } from "replicad";
+import { ensureFont } from "../text/font";
 import { Engine, describeError } from "./engine";
 import type { ComputeResult, Feature } from "../model/types";
 
@@ -36,6 +37,7 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         ? { instantiateWasm: (imports: WebAssembly.Imports, ok: (i: WebAssembly.Instance, m: WebAssembly.Module) => void) => { void WebAssembly.instantiate(bytes, imports).then((r) => ok(r.instance, r.module)); return {}; } }
         : { locateFile: () => wasmUrl };
       setOC(await opencascade(opts as never));
+      await ensureFont();
       post({ type: "ready", ms: performance.now() - t0 });
     } else if (msg.type === "compute") {
       const result = engine.compute(

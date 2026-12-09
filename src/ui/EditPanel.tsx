@@ -4,7 +4,7 @@ import {
   cancelEdit, commitEdit, currentEditStatus, deleteFeature, listExternalHoles, oppositeFaceRef, openTuto, pairThreadWithExternalHole, pairThreadWithHole, type ExternalHole, state, updateFeature, useApp,
 } from "../app";
 import type {
-  BoolMode, ChamferFeature, PatternFeature, ShellFeature, ThreadFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, PrimitiveFeature, RevolveFeature, Vec3,
+  BoolMode, TextFeature, ChamferFeature, PatternFeature, ShellFeature, ThreadFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, PrimitiveFeature, RevolveFeature, Vec3,
 } from "../model/types";
 import { screwHoleDiameter } from "../model/profiles";
 import { holeThreadInfo, tappedHoles } from "../model/pairing";
@@ -49,6 +49,7 @@ export function EditPanel() {
         {f.kind === "pattern" && <PatternForm f={f} upd={upd} />}
         {f.kind === "shell" && <ShellForm f={f} upd={upd} />}
         {f.kind === "thread" && <ThreadForm f={f} upd={upd} />}
+        {f.kind === "text" && <TextForm f={f} upd={upd} note={status?.note} />}
       </div>
       {status && !status.ok && (
         <div class="alert error" role="alert" data-testid="edit-error"><IWarn size={18} />{status.message}</div>
@@ -71,6 +72,7 @@ function titleOf(f: Feature): string {
     case "fillet": return "Congé";
     case "chamfer": return "Chanfrein";
     case "shell": return "Coque";
+    case "text": return "Texte";
     case "thread": return "Filet";
     case "pattern": return f.type === "mirror" ? "Symétrie" : "Répétition";
     default: return "Esquisse";
@@ -442,6 +444,37 @@ function ShellForm({ f, upd }: { f: ShellFeature; upd: Upd }) {
       <ParamField label="Épaisseur des parois" value={f.t} min={0.4} max={10} step={0.1} unit="mm" testId="p-shell-t" bind={{ id: f.id, key: "t" }}
         onLive={(t) => upd({ ...f, t }, true)} onCommit={(t) => upd({ ...f, t })} />
       <Toggle label="Ouvrir aussi la face opposée" on={both} onChange={(on) => upd({ ...f, faces: on && opposite ? [f.faces[0], opposite] : [f.faces[0]] })} testId="shell-both" disabled={!opposite && !both} />
+    </>
+  );
+}
+
+function TextForm({ f, upd, note }: { f: TextFeature; upd: Upd; note?: string }) {
+  const swap = f.rot === 90 || f.rot === 270;
+  const zw = swap ? f.region.h : f.region.w, zh = swap ? f.region.w : f.region.h;
+  const size = Number(note?.match(/Taille ([\d.]+)/)?.[1] ?? NaN);
+  return (
+    <>
+      <label class="field-label" for="p-text">Texte (les retours à la ligne sont automatiques)</label>
+      <textarea id="p-text" class="text-input" rows={3} maxLength={400} value={f.text} data-testid="p-text" aria-label="Texte à écrire"
+        onInput={(e) => upd({ ...f, text: (e.target as HTMLTextAreaElement).value }, true)}
+        onBlur={(e) => upd({ ...f, text: (e.target as HTMLTextAreaElement).value })} />
+      <div class="hint" data-testid="text-zone">Zone : {Math.round((zw - 2 * f.margin) * 10) / 10} × {Math.round((zh - 2 * f.margin) * 10) / 10} mm{note ? ` · ${note}` : ""}</div>
+      {Number.isFinite(size) && size * 0.15 < 0.8 && <div class="hint warn" data-testid="text-thin">Traits d'environ {Math.round(size * 0.15 * 100) / 100} mm : trop fins pour une buse de 0,4 mm. Agrandissez la zone ou raccourcissez le texte.</div>}
+      <Segmented label="Mode" value={f.mode} options={[{ value: "raised", label: "En relief" }, { value: "engraved", label: "Gravé" }]} onChange={(mode) => upd({ ...f, mode })} testId="text-mode" />
+      <ParamField label={f.mode === "raised" ? "Hauteur des lettres" : "Profondeur de gravure"} value={f.depth} min={0.2} max={10} step={0.1} unit="mm" testId="p-text-depth" bind={{ id: f.id, key: "text.depth" }}
+        onLive={(depth) => upd({ ...f, depth }, true)} onCommit={(depth) => upd({ ...f, depth })} />
+      <Segmented label="Taille de la police" value={f.auto ? "auto" : "fixed"} options={[{ value: "auto", label: "Automatique" }, { value: "fixed", label: "Fixe" }]} onChange={(v) => upd({ ...f, auto: v === "auto", size: v === "fixed" && Number.isFinite(size) ? size : f.size })} testId="text-auto" />
+      {!f.auto && <ParamField label="Taille" value={f.size} min={1} max={100} step={0.5} unit="mm" testId="p-text-size" bind={{ id: f.id, key: "text.size" }}
+        onLive={(size) => upd({ ...f, size }, true)} onCommit={(size) => upd({ ...f, size })} />}
+      <ParamField label="Marge autour du texte" value={f.margin} min={0} max={20} step={0.5} unit="mm" testId="p-text-margin" bind={{ id: f.id, key: "text.margin" }}
+        onLive={(margin) => upd({ ...f, margin }, true)} onCommit={(margin) => upd({ ...f, margin })} />
+      <Segmented label="Alignement" value={f.align} options={[{ value: "left", label: "Gauche" }, { value: "center", label: "Centre" }, { value: "right", label: "Droite" }]} onChange={(align) => upd({ ...f, align })} testId="text-align" />
+      <Segmented label="Position verticale" value={f.valign} options={[{ value: "top", label: "Haut" }, { value: "middle", label: "Milieu" }, { value: "bottom", label: "Bas" }]} onChange={(valign) => upd({ ...f, valign })} testId="text-valign" />
+      <Segmented label="Rotation" value={String(f.rot) as "0" | "90" | "180" | "270"} options={[{ value: "0", label: "0°" }, { value: "90", label: "90°" }, { value: "180", label: "180°" }, { value: "270", label: "270°" }]} onChange={(r) => upd({ ...f, rot: Number(r) as TextFeature["rot"] })} testId="text-rot" />
+      <ParamField label="Interligne (× taille)" value={f.lineSpacing} min={0.9} max={2} step={0.05} unit="" testId="p-text-ls"
+        onLive={(lineSpacing) => upd({ ...f, lineSpacing }, true)} onCommit={(lineSpacing) => upd({ ...f, lineSpacing })} />
+      <ParamField label="Espacement des lettres (× taille)" value={f.letterSpacing} min={0} max={0.5} step={0.01} unit="" testId="p-text-lsp"
+        onLive={(letterSpacing) => upd({ ...f, letterSpacing }, true)} onCommit={(letterSpacing) => upd({ ...f, letterSpacing })} />
     </>
   );
 }

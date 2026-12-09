@@ -4,7 +4,7 @@ import { measureVolume, type Shape3D } from "replicad";
 import type { BoolMode, ComputeResult, DocumentModel, Feature, FeatureStatus, SketchFeature } from "../model/types";
 import { PATTERN_SOURCES } from "../model/doc";
 import {
-  FeatureError, patternMoves, buildShell, cutThread, cutHoleThread, buildChamfer, buildExtrude, buildFillet, buildHole, buildPrimitive, buildRevolve, combine,
+  FeatureError, patternMoves, buildShell, cutThread, cutHoleThread, buildChamfer, buildText, buildExtrude, buildFillet, buildHole, buildPrimitive, buildRevolve, combine,
 } from "./build";
 import { isWatertightShape, meshShape, toBinaryStl, type MeshOptions } from "./mesh";
 import { to3mf, toObj } from "./formats";
@@ -79,7 +79,7 @@ export class Engine {
     }
   }
 
-  private apply(f: Feature, prev: Shape3D | null, sketches: Map<string, SketchFeature>, byId: Map<string, Feature>): { shape: Shape3D | null; owned: boolean } {
+  private apply(f: Feature, prev: Shape3D | null, sketches: Map<string, SketchFeature>, byId: Map<string, Feature>): { shape: Shape3D | null; owned: boolean; note?: string } {
     switch (f.kind) {
       case "pattern": {
         if (!prev) throw new FeatureError("Il faut un volume avant une répétition.");
@@ -139,6 +139,10 @@ export class Engine {
       case "thread":
         if (!prev) throw new FeatureError("Il faut une tige pour y tailler un filet.");
         return { shape: cutThread(prev, f), owned: true };
+      case "text": {
+        const r = buildText(prev, f);
+        return { shape: r.shape, owned: true, note: r.note };
+      }
       case "shell":
         if (!prev) throw new FeatureError("Il faut un volume pour créer une coque.");
         return { shape: buildShell(prev, f), owned: true };
@@ -155,7 +159,7 @@ export class Engine {
       let entry: Entry;
       try {
         const r = this.apply(features[i], prev, sketches, byId);
-        entry = { json: jsons[i], shape: r.shape, owned: r.owned, status: { ok: true }, validated: !r.owned };
+        entry = { json: jsons[i], shape: r.shape, owned: r.owned, status: r.note ? { ok: true, note: r.note } : { ok: true }, validated: !r.owned };
       } catch (e) {
         entry = { json: jsons[i], shape: prev, owned: false, status: { ok: false, message: describeError(e) }, validated: true };
       }

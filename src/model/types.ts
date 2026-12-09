@@ -171,6 +171,42 @@ export interface ShellFeature extends FeatureBase {
   t: number;
 }
 
+/** Flat rectangle of a face, in the face's own (u, v) axes: where a text may be written. */
+export interface TextRegion {
+  /** Centre of the rectangle. */
+  o: Vec3;
+  /** Unit axes along the text direction and its "up"; n = u × v is the face's outward normal. */
+  u: Vec3;
+  v: Vec3;
+  n: Vec3;
+  /** Size along u and along v. */
+  w: number;
+  h: number;
+}
+
+/** Text written on a flat face, raised (added) or engraved (cut). Size and line breaks fit the region by themselves. */
+export interface TextFeature extends FeatureBase {
+  kind: "text";
+  text: string;
+  mode: "raised" | "engraved";
+  region: TextRegion;
+  /** Height of the letters above the face (raised) or depth cut into it (engraved). */
+  depth: number;
+  /** Free border kept around the text inside the region. */
+  margin: number;
+  /** Rotation of the text in the face, a multiple of 90°. */
+  rot: 0 | 90 | 180 | 270;
+  align: "left" | "center" | "right";
+  valign: "top" | "middle" | "bottom";
+  /** Line height as a multiple of the font size. */
+  lineSpacing: number;
+  /** Extra space between letters as a multiple of the font size. */
+  letterSpacing: number;
+  /** Automatic size (largest that fits) or a fixed size in mm. */
+  auto: boolean;
+  size: number;
+}
+
 /** Repeats or mirrors another operation (a hole, a shape, an extrusion or a revolution) with the same Add/Remove mode. */
 export interface PatternFeature extends FeatureBase {
   kind: "pattern";
@@ -225,7 +261,8 @@ export type Feature =
   | FilletFeature
   | ChamferFeature
   | PatternFeature
-  | ShellFeature;
+  | ShellFeature
+  | TextFeature;
 
 export type FeatureKind = Feature["kind"];
 
@@ -262,6 +299,8 @@ export interface Variable {
 export interface FeatureStatus {
   ok: boolean;
   message?: string;
+  /** Information about a successful operation (e.g. the size a text was fitted to). */
+  note?: string;
 }
 
 export interface FaceInfo {

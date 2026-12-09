@@ -47,6 +47,7 @@ export const IWarn = mk(<><path d="M12 3 2 20h20z" /><path d="M12 10v4M12 17h.01
 export const IVar = mk(<><path d="M5 5l4 14M15 5l-4 14M4 10h16M3 15h16" /></>);
 export const ISettings = mk(<><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" /></>);
 export const ICopy = mk(<><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></>);
+export const IText = mk(<><path d="M5 6V4h14v2M12 4v16M9 20h6" /></>);
 export const ISphere = mk(<><circle cx="12" cy="12" r="8" /><ellipse cx="12" cy="12" rx="8" ry="3" opacity=".5" /></>);
 export const ICylinder = mk(<><ellipse cx="12" cy="6" rx="7" ry="3" /><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6" /></>);
 export const ICone = mk(<><path d="M12 3 5 18c0 1.7 3.1 3 7 3s7-1.3 7-3z" /><ellipse cx="12" cy="18" rx="7" ry="3" opacity=".5" /></>);

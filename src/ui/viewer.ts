@@ -30,6 +30,7 @@ export interface ViewerHandlers {
 export interface SketchLines { plane: PlaneDef; paths: Vec2[][]; active: boolean }
 
 const PART_COLOR = 0xb9c6dc;
+const TEXT_COLOR = 0xe8903c;
 const SEL_COLOR = 0xff8a1f;
 const HOVER_COLOR = 0x4da3ff;
 
@@ -59,6 +60,7 @@ export class Viewer {
   private boxHelper: THREE.LineSegments | null = null;
   private labels: { pos: THREE.Vector3; el: HTMLDivElement }[] = [];
   private lineMaterials: LineMaterial[] = [];
+  private tintMesh: THREE.Mesh | null = null;
   private raycaster = new THREE.Raycaster();
   private target = new THREE.Vector3(0, 0, 10);
   private radius = 60;
@@ -371,6 +373,7 @@ export class Viewer {
       this.partEdges = null;
     }
     this.clearOverlays();
+    if (this.tintMesh) { this.scene.remove(this.tintMesh); this.tintMesh.geometry.dispose(); (this.tintMesh.material as THREE.Material).dispose(); this.tintMesh = null; }
     if (mesh) {
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.BufferAttribute(mesh.vertices, 3));
@@ -389,6 +392,24 @@ export class Viewer {
         for (let t = f.triStart; t < f.triStart + f.triCount; t++) this.triFace[t] = i;
       });
       this.autoFrameIfNeeded();
+    }
+    this.requestRender();
+  }
+
+  /** Colours some triangles of the part (letters of a text) differently from the rest. Display only. */
+  setTint(tris: number[] | null) {
+    if (this.tintMesh) { this.scene.remove(this.tintMesh); this.tintMesh.geometry.dispose(); (this.tintMesh.material as THREE.Material).dispose(); this.tintMesh = null; }
+    if (tris && tris.length && this.mesh && this.partMesh) {
+      const idx = new Uint32Array(tris.length * 3);
+      tris.forEach((t, i) => idx.set(this.mesh!.indices.subarray(t * 3, t * 3 + 3), i * 3));
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", this.partMesh.geometry.getAttribute("position"));
+      g.setAttribute("normal", this.partMesh.geometry.getAttribute("normal"));
+      g.setIndex(new THREE.BufferAttribute(idx, 1));
+      const mat = new THREE.MeshStandardMaterial({ color: TEXT_COLOR, roughness: 0.55, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+      this.tintMesh = new THREE.Mesh(g, mat);
+      this.tintMesh.raycast = () => {};
+      this.scene.add(this.tintMesh);
     }
     this.requestRender();
   }

@@ -2,7 +2,8 @@
 import { adaptThreadToHole, adaptThreadToInfo, holeThreadInfo, tappedHoles } from "./model/pairing";
 import { useEffect, useState } from "preact/hooks";
 import { EngineClient } from "./engine/client";
-import type { ComputeResult, DocumentModel, EdgeRef, Constraint, FaceRef, Feature, HoleFeature, PlaneDef, PrimitiveShape, ShellFeature, SketchEntity, Variable, Vec3 } from "./model/types";
+import { textZoneOfFace } from "./model/textface";
+import type { ComputeResult, DocumentModel, EdgeRef, Constraint, FaceRef, Feature, HoleFeature, PlaneDef, PrimitiveShape, ShellFeature, TextFeature, SketchEntity, Variable, Vec3 } from "./model/types";
 import {
   applyBindings, defaultPattern, PATTERN_SOURCES, moveProblem, variableProblem, variableValues, createDoc, defaultExtrude, defaultHole, defaultPrimitive, defaultRevolve, defaultSketch, featureLabel, getFeature,
   parseProject, planeFromFace, replaceFeature, serializeProject, usedSketches, withFeatures,
@@ -306,6 +307,20 @@ export function startBoreTap(faceIndex: number) {
   const f = mesh && bore ? boreTapFeature(mesh, bore, state.tapPoint) : null;
   if (!f) return toast("Choisissez la paroi d'un trou rond entier (aligné sur X, Y ou Z).", "error");
   f.thread = { size: "custom", kind: "tap", helical: true, pitch: 1, profile: "iso", fitPos: state.settings.threadFit?.int ?? "H" };
+  addAndEdit(f);
+}
+
+/** Writes a text on a flat face: the zone is the face's rectangle, size and line breaks fit it by themselves. */
+export function startText(faceIndex: number) {
+  if (state.edit || state.sketch) return;
+  const mesh = state.result?.mesh;
+  const zone = mesh ? textZoneOfFace(mesh, faceIndex) : null;
+  if (!zone) return toast("Choisissez une face plane pour y écrire un texte.", "error");
+  const f: TextFeature = {
+    id: newId("f"), kind: "text", text: "Texte", mode: "raised", region: zone.region, depth: 1, margin: 2, rot: 0,
+    align: "center", valign: "middle", lineSpacing: 1.15, letterSpacing: 0, auto: true, size: 8,
+  };
+  if (zone.fill < 0.95) toast("La face n'est pas un rectangle plein : la zone du texte peut dépasser de la face.", "info");
   addAndEdit(f);
 }
 
