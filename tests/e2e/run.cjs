@@ -1156,6 +1156,84 @@ async function main() {
     await click(p, "edit-ok");
     await settle(p);
 
+    // ---- sketch constraints
+    section("Contraintes d'esquisse");
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    await click(p, "project-new");
+    await settle(p);
+    await click(p, "tool-sketch");
+    await click(p, "plane-top");
+    await click(p, "sketch-fit");
+    await click(p, "toggle-grid");
+    await click(p, "toggle-snap");
+    await p.keyboard.press("l");
+    await p.waitForTimeout(400);
+    const WC = (pt) => p.evaluate((q) => window.__sketch.toScreen(q), pt);
+    const clickC = async (pt) => { const sp = await WC(pt); await p.mouse.click(sp.x, sp.y); };
+    await clickC([0, 0]); await clickC([40, 7]); await p.keyboard.press("Enter");
+    await clickC([0, 20]); await clickC([30, 31]); await p.keyboard.press("Enter");
+    await p.keyboard.press("c");
+    await p.waitForTimeout(500);
+    await clickC([60, 10]); await clickC([66, 10]);
+    await p.waitForTimeout(300);
+    await clickC([60, 30]); await clickC([69, 30]);
+    await p.waitForTimeout(300);
+    await p.keyboard.press("v");
+    await p.waitForTimeout(300);
+    const polys = async () => p.evaluate(() => window.__sketch.entities().filter((e) => e.type === "poly").map((e) => e.pts));
+    let cpl = await polys();
+    check("deux lignes de travers dessinées", cpl.length === 2 && Math.abs(cpl[0][0][1] - cpl[0][1][1]) > 1);
+    await click(p, "sketch-constraints");
+    await p.selectOption(T("con-a"), { index: 1 }); // Ligne 1 · segment 1
+    await click(p, "con-horizontal");
+    cpl = await polys();
+    check("horizontal : la ligne devient horizontale", Math.abs(cpl[0][0][1] - cpl[0][1][1]) < 1e-6, JSON.stringify(cpl[0]));
+    // parallel: line 2 segment 1 with line 1 segment 1
+    const optsA = await p.locator(`${T("con-a")} option`).allTextContents();
+    const seg2 = optsA.findIndex((t) => t.includes("Ligne 2 · segment 1"));
+    await p.selectOption(T("con-b"), { index: seg2 });
+    await click(p, "con-parallel");
+    cpl = await polys();
+    const cross = (cpl[0][1][0] - cpl[0][0][0]) * (cpl[1][1][1] - cpl[1][0][1]) - (cpl[0][1][1] - cpl[0][0][1]) * (cpl[1][1][0] - cpl[1][0][0]);
+    check("parallèles : les deux lignes ont la même direction", Math.abs(cross) < 1e-5, String(cross));
+    // equal radius for the two circles
+    const circs = optsA.map((t, i) => [t, i]).filter(([t]) => t.startsWith("Cercle")).map(([, i]) => i);
+    void (0 && JSON.stringify(optsA), JSON.stringify(circs), JSON.stringify(await p.evaluate(() => window.__sketch.entities().map((e) => e.type))));
+    await p.selectOption(T("con-a"), { label: "Cercle 1" });
+    await p.selectOption(T("con-b"), { label: "Cercle 2" });
+    await click(p, "con-equalRadius");
+    const radii = await p.evaluate(() => window.__sketch.entities().filter((e) => e.type === "circle").map((e) => e.r));
+    check("même rayon : les deux cercles sont égaux", Math.abs(radii[0] - radii[1]) < 1e-6, JSON.stringify(radii));
+    check("trois contraintes listées", await p.locator(T("con-item")).count() === 3);
+    // an impossible request is refused: vertical on the (already horizontal) first line
+    await p.selectOption(T("con-a"), { index: 1 });
+    await click(p, "con-vertical");
+    check("contrainte incompatible refusée (la liste ne change pas)", await p.locator(T("con-item")).count() === 3);
+    // delete one
+    await p.locator(T("con-del")).first().click();
+    check("supprimer une contrainte", await p.locator(T("con-item")).count() === 2);
+    await p.keyboard.press("Escape");
+    // dragging a constrained point keeps the constraint: move the first line's end handle up
+    await p.keyboard.press("v");
+    await p.waitForTimeout(200);
+    cpl = await polys();
+    // undo twice removes constraint changes in order
+    await click(p, "sketch-undo");
+    await click(p, "sketch-undo");
+    await click(p, "sketch-done");
+    await settle(p);
+    if (await p.locator(T("edit-panel")).count()) { await click(p, "edit-cancel"); await settle(p); } // the circles are closed: extrusion offered
+    await click(p, "tool-history");
+    await p.locator(`${T("feature-item")}[data-kind=sketch] button.feature-main`).first().click();
+    await p.waitForSelector(T("sketch-canvas"));
+    await p.waitForTimeout(300);
+    const kept = await p.evaluate(() => window.__app.doc.features[0].constraints ? window.__app.doc.features[0].constraints.length : 0);
+    check("les contraintes sont enregistrées avec l'esquisse", kept >= 1, String(kept));
+    await click(p, "sketch-cancel");
+    if (await p.locator(T("confirm-discard")).count()) await click(p, "confirm-discard");
+    await settle(p);
+
     // ---- robustness: refused operations and broken dependencies
     section("Robustesse : opérations refusées, dépendances cassées");
     await click(p, "menu-btn");

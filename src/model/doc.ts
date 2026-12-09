@@ -180,6 +180,11 @@ export function parseProject(text: string): DocumentModel {
       throw new Error("Une esquisse du projet est endommagée.");
     }
     if (f.kind === "primitive" && (!isVec(f.pos, 3) || typeof f.p !== "object")) throw new Error("Une forme du projet est endommagée.");
+    if (f.kind === "sketch" && f.constraints !== undefined) {
+      const okC = Array.isArray(f.constraints) && f.constraints.every((c) => c && typeof c.id === "string" && ["horizontal", "vertical", "parallel", "perpendicular", "equal", "coincident", "equalRadius", "tangent"].includes(c.type)
+        && typeof c.a?.e === "string" && Number.isInteger(c.a?.i) && (!("b" in c) || (typeof (c as { b?: { e?: unknown } }).b?.e === "string")));
+      if (!okC) throw new Error("Les contraintes d'une esquisse du projet sont endommagées.");
+    }
     if (f.kind === "shell" && (!Array.isArray(f.faces) || !f.faces.every((r) => isVec(r.point, 3) && isVec(r.normal, 3)))) throw new Error("Une coque du projet est endommagée.");
     if (f.kind === "hole" && (!isVec(f.point, 3) || !isVec(f.normal, 3))) throw new Error("Un trou du projet est endommagé.");
     if ((f.kind === "fillet" || f.kind === "chamfer") && (!Array.isArray(f.edges) || !f.edges.every((e) => isVec(e.mid, 3) && Number.isFinite(e.len)))) {

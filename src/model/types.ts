@@ -31,6 +31,25 @@ type SketchShape =
   /** Regular polygon: c = centre, r = circumradius, n sides, rot = angle (rad) of the first vertex. */
   | { id: string; type: "polygon"; c: Vec2; r: number; n: number; rot: number };
 
+/** Points to a part of an entity: a polyline segment (i → i+1) or vertex i, a circle (i = -1: its centre). */
+export interface ConstraintRef {
+  e: string;
+  i: number;
+}
+
+export type Constraint = { id: string } & (
+  /** Segment is horizontal / vertical in the sketch plane. */
+  | { type: "horizontal" | "vertical"; a: ConstraintRef }
+  /** Two segments: parallel, perpendicular, or the same length. */
+  | { type: "parallel" | "perpendicular" | "equal"; a: ConstraintRef; b: ConstraintRef }
+  /** Two points (polyline vertices or circle centres) at the same place. */
+  | { type: "coincident"; a: ConstraintRef; b: ConstraintRef }
+  /** Two circles with the same radius. */
+  | { type: "equalRadius"; a: ConstraintRef; b: ConstraintRef }
+  /** A segment (a) tangent to a circle (b). */
+  | { type: "tangent"; a: ConstraintRef; b: ConstraintRef }
+);
+
 export type SketchEntityType = SketchEntity["type"];
 
 // -------------------------------------------------------------- features ----
@@ -71,6 +90,8 @@ export interface SketchFeature extends FeatureBase {
   kind: "sketch";
   plane: PlaneDef;
   entities: SketchEntity[];
+  /** Geometric constraints, enforced by the sketch solver whenever the sketch is edited. */
+  constraints?: Constraint[];
 }
 
 export interface ExtrudeFeature extends FeatureBase {

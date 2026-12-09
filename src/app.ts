@@ -1,7 +1,7 @@
 // Application state and actions. The UI reads `state` (via useApp) and calls the actions.
 import { useEffect, useState } from "preact/hooks";
 import { EngineClient } from "./engine/client";
-import type { ComputeResult, DocumentModel, EdgeRef, FaceRef, Feature, PlaneDef, PrimitiveShape, ShellFeature, SketchEntity, Variable, Vec3 } from "./model/types";
+import type { ComputeResult, DocumentModel, EdgeRef, Constraint, FaceRef, Feature, PlaneDef, PrimitiveShape, ShellFeature, SketchEntity, Variable, Vec3 } from "./model/types";
 import {
   applyBindings, defaultPattern, PATTERN_SOURCES, moveProblem, variableProblem, variableValues, createDoc, defaultExtrude, defaultHole, defaultPrimitive, defaultRevolve, defaultSketch, featureLabel, getFeature,
   parseProject, planeFromFace, replaceFeature, serializeProject, usedSketches, withFeatures,
@@ -388,11 +388,11 @@ export function coplanarSketch(doc: DocumentModel, plane: PlaneDef) {
   return null;
 }
 
-export function sketchOfSession(): { entities: SketchEntity[]; plane: PlaneDef } | null {
+export function sketchOfSession(): { entities: SketchEntity[]; plane: PlaneDef; constraints: Constraint[] } | null {
   const s = state.sketch;
   if (!s) return null;
   const f = getFeature(state.doc, s.featureId);
-  return { plane: s.plane, entities: f && f.kind === "sketch" ? f.entities : [] };
+  return { plane: s.plane, entities: f && f.kind === "sketch" ? f.entities : [], constraints: f && f.kind === "sketch" ? f.constraints ?? [] : [] };
 }
 
 export function cancelSketch() {
@@ -400,14 +400,14 @@ export function cancelSketch() {
 }
 
 /** Ends the sketch editor. A new non-empty sketch is added; then, if it has a closed profile, extrusion starts. */
-export function finishSketch(entities: SketchEntity[]) {
+export function finishSketch(entities: SketchEntity[], constraints: Constraint[] = []) {
   const s = state.sketch;
   if (!s) return;
   set({ sketch: null });
   const before = s.base;
   if (s.isNew) {
     if (!entities.length) return;
-    const f = { ...defaultSketch(s.plane), id: s.featureId, entities };
+    const f = { ...defaultSketch(s.plane), id: s.featureId, entities, ...(constraints.length ? { constraints } : {}) };
     const doc = withFeatures(before, [...before.features, f]);
     commit(doc);
     const closed = analyzeProfile(entities).loops.length > 0;
@@ -415,9 +415,9 @@ export function finishSketch(entities: SketchEntity[]) {
     else toast("Esquisse enregistrée, mais aucun contour fermé : fermez la forme pour l'extruder.", "info");
   } else {
     const old = getFeature(before, s.featureId);
-    if (old && old.kind === "sketch" && JSON.stringify(old.entities) !== JSON.stringify(entities)) {
+    if (old && old.kind === "sketch" && (JSON.stringify(old.entities) !== JSON.stringify(entities) || JSON.stringify(old.constraints ?? []) !== JSON.stringify(constraints))) {
       const hadProfile = analyzeProfile(old.entities).loops.length > 0;
-      commit(replaceFeature(before, { ...old, entities }));
+      commit(replaceFeature(before, { ...old, entities, constraints: constraints.length ? constraints : undefined }));
       // a reopened sketch that only held helpers and now has a closed contour goes straight to extrusion
       if (!hadProfile && !sketchIsUsed(old.id) && analyzeProfile(entities).loops.length > 0) startExtrude(old.id);
     }

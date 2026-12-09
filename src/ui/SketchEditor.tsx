@@ -1,7 +1,9 @@
 // 2D sketch editor: its own canvas with pan/zoom, drawing tools, grid and point snapping,
 // editable dimensions, drag handles, 2D fillets, undo/redo. Touch, stylus and mouse.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { cancelSketch, finishSketch, sketchOfSession, state, useApp } from "../app";
+import { cancelSketch, finishSketch, sketchOfSession, state, toast, useApp } from "../app";
+import { pruneConstraints, segmentCount, solveConstraints } from "../sketch/solver";
+import type { Constraint, ConstraintRef } from "../model/types";
 import type { SketchEntity, Vec2 } from "../model/types";
 import {
   cornerCandidates, entityFields, entityHandles, entityPaths, getCornerRadius, isDegenerate, makeArc,
@@ -14,6 +16,7 @@ import {
 } from "../sketch/snap";
 import { dist, round, sub } from "../sketch/geometry";
 import { Btn, ParamField, Sheet, Toggle, parseNum } from "./components";
+import { ConstraintsSheet, elementsOf } from "./ConstraintsSheet";
 import {
   IArc, ICheck, ICircle, ICorner, IClose, IEllipse, IFit, IGrid, ILine, IMagnet, IPoly, IRect, IRedo, ISelect, ISettings, ITrash, IUndo,
 } from "./icons";
@@ -44,8 +47,13 @@ export function SketchEditor() {
 
   const [entities, setEntitiesRaw] = useState<SketchEntity[]>(init.entities);
   const entitiesRef = useRef(entities);
-  const past = useRef<SketchEntity[][]>([]);
-  const future = useRef<SketchEntity[][]>([]);
+  type Snap = { e: SketchEntity[]; c: Constraint[] };
+  const [cons, setConsRaw] = useState<Constraint[]>(init.constraints);
+  const consRef = useRef(cons);
+  const initialCons = useRef<Constraint[]>(init.constraints);
+  const past = useRef<Snap[]>([]);
+  const future = useRef<Snap[]>([]);
+  const [consSheet, setConsSheet] = useState(false);
   const [tool, setToolRaw] = useState<Tool>(init.entities.length ? "select" : "rect");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [corner, setCorner] = useState<{ id: string; key: number | "r" } | null>(null);
@@ -105,32 +113,60 @@ export function SketchEditor() {
   }, [app.result, plane]);
 
   // ---- history ------------------------------------------------------------------------
+  const snapshot = (): Snap => ({ e: entitiesRef.current, c: consRef.current });
+  const pushHistory = () => {
+    past.current.push(snapshot());
+    if (past.current.length > 100) past.current.shift();
+    future.current = [];
+  };
+  const applyState = (e: SketchEntity[], c: Constraint[]) => {
+    entitiesRef.current = e; setEntitiesRaw(e);
+    consRef.current = c; setConsRaw(c);
+  };
+  /** Applies an edit, then lets the constraint solver correct it. Incompatible constraints refuse the edit. */
   const setEntities = (next: SketchEntity[], record = true) => {
-    if (record) {
-      past.current.push(entitiesRef.current);
-      if (past.current.length > 100) past.current.shift();
-      future.current = [];
+    const live = pruneConstraints(next, consRef.current);
+    let final = next;
+    if (live.length) {
+      const r = solveConstraints(next, live);
+      if (!r.ok) { toast("Contraintes incompatibles avec cette modification : elle est refusée.", "error"); return; }
+      final = r.entities;
     }
-    entitiesRef.current = next;
-    setEntitiesRaw(next);
+    if (record) pushHistory();
+    entitiesRef.current = final;
+    setEntitiesRaw(final);
+    if (live.length !== consRef.current.length) { consRef.current = live; setConsRaw(live); }
+  };
+  const setConstraints = (next: Constraint[]) => {
+    const live = pruneConstraints(entitiesRef.current, next);
+    const r = solveConstraints(entitiesRef.current, live);
+    if (!r.ok) { toast("Cette contrainte est incompatible avec les autres : elle n'est pas ajoutée.", "error"); return false; }
+    pushHistory();
+    applyState(r.entities, live);
+    return true;
+  };
+  /** Constraint-corrected preview while dragging (falls back to the raw geometry if unsolvable). */
+  const liveSolve = (next: SketchEntity[]): SketchEntity[] => {
+    const live = pruneConstraints(next, consRef.current);
+    if (!live.length) return next;
+    const r = solveConstraints(next, live);
+    return r.ok ? r.entities : next;
   };
   const undo = () => {
     const p = past.current.pop();
     if (!p) return;
-    future.current.push(entitiesRef.current);
-    entitiesRef.current = p;
-    setEntitiesRaw(p);
-    if (selRef.current && !p.some((e) => e.id === selRef.current)) setSelectedId(null);
+    future.current.push(snapshot());
+    applyState(p.e, p.c);
+    if (selRef.current && !p.e.some((e) => e.id === selRef.current)) setSelectedId(null);
     draft.current.pts = [];
   };
   const redo = () => {
     const n = future.current.pop();
     if (!n) return;
-    past.current.push(entitiesRef.current);
-    entitiesRef.current = n;
-    setEntitiesRaw(n);
+    past.current.push(snapshot());
+    applyState(n.e, n.c);
   };
-  const dirty = () => JSON.stringify(entitiesRef.current) !== JSON.stringify(initialEntities.current);
+  const dirty = () => JSON.stringify(entitiesRef.current) !== JSON.stringify(initialEntities.current) || JSON.stringify(consRef.current) !== JSON.stringify(initialCons.current);
 
   const setTool = (t: Tool) => {
     draft.current.pts = [];
@@ -303,6 +339,36 @@ export function SketchEditor() {
         ctx.stroke();
       }
       ctx.setLineDash([]);
+    }
+
+    // constraint glyphs
+    if (consRef.current.length) {
+      ctx.font = "bold 13px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const byId = new Map(ents.map((e) => [e.id, e]));
+      const mid = (r: ConstraintRef): Vec2 | null => {
+        const e = byId.get(r.e);
+        if (!e) return null;
+        if (e.type === "circle") return [e.c[0] + e.r, e.c[1]];
+        if (e.type !== "poly") return null;
+        const a = e.pts[r.i], b = e.pts[(r.i + 1) % e.pts.length];
+        return a && b ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] : null;
+      };
+      const glyph = (t: string) => ({ horizontal: "H", vertical: "V", parallel: "∥", perpendicular: "⊥", equal: "=", equalRadius: "=", tangent: "T", coincident: "●" } as Record<string, string>)[t];
+      for (const c of consRef.current) {
+        const m = c.type === "coincident" ? (() => { const e = byId.get(c.a.e); return e && e.type === "poly" ? e.pts[c.a.i] : e && e.type === "circle" ? e.c : null; })() : mid(c.a);
+        if (!m) continue;
+        const [sx, sy] = toScreen(m);
+        ctx.fillStyle = "rgba(20,30,50,0.85)";
+        ctx.beginPath(); ctx.arc(sx, sy - 12, 10, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#7ee0a0";
+        ctx.fillText(glyph(c.type) ?? "?", sx, sy - 12);
+        if ("b" in c && c.type !== "coincident") {
+          const m2 = mid(c.b);
+          if (m2) { const [bx, by] = toScreen(m2); ctx.fillStyle = "rgba(20,30,50,0.85)"; ctx.beginPath(); ctx.arc(bx, by - 12, 10, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = "#7ee0a0"; ctx.fillText(glyph(c.type) ?? "?", bx, by - 12); }
+        }
+      }
     }
 
     // corner candidates (fillet tool)
@@ -527,13 +593,13 @@ export function SketchEditor() {
       const ent = entitiesRef.current.find((x) => x.id === p.entityId)!;
       const s = snap(sx, sy, undefined, ent.id);
       const moved = moveHandle(ent, p.handleId!, s.p);
-      transient.current = entitiesRef.current.map((x) => (x.id === ent.id ? moved : x));
+      transient.current = liveSolve(entitiesRef.current.map((x) => (x.id === ent.id ? moved : x)));
       redraw();
     } else if (p.mode === "body") {
       const ent = entitiesRef.current.find((x) => x.id === p.entityId)!;
       const s = snap(sx, sy, undefined, ent.id);
       const delta = sub(s.p, p.startSnap!);
-      transient.current = entitiesRef.current.map((x) => (x.id === ent.id ? translateEntity(ent, delta) : x));
+      transient.current = liveSolve(entitiesRef.current.map((x) => (x.id === ent.id ? translateEntity(ent, delta) : x)));
       redraw();
     } else {
       const from = t === "line" && draft.current.pts.length ? draft.current.pts[draft.current.pts.length - 1] : undefined;
@@ -684,7 +750,7 @@ export function SketchEditor() {
 
   const done = () => {
     if (draft.current.pts.length >= 2 && toolRef.current === "line") endLine(false);
-    finishSketch(entitiesRef.current);
+    finishSketch(entitiesRef.current, consRef.current);
   };
   const cancel = () => {
     if (dirty()) setConfirmCancel(true);
@@ -740,6 +806,7 @@ export function SketchEditor() {
           <button class={`tool${selected?.construction ? " on" : ""}`} onClick={toggleConstruction} disabled={!selectedId} aria-pressed={!!selected?.construction} data-testid="sketch-construction" title="Forme d'aide : visible mais jamais extrudée"><IGrid size={22} /><span>Aide</span></button>
           <button class={`tool${gridOn ? " on" : ""}`} onClick={() => setGridOn(!gridOn)} aria-pressed={gridOn} data-testid="toggle-grid"><IGrid size={22} /><span>Grille</span></button>
           <button class={`tool${snapOn ? " on" : ""}`} onClick={() => setSnapOn(!snapOn)} aria-pressed={snapOn} data-testid="toggle-snap"><IMagnet size={22} /><span>Accroche</span></button>
+          <button class={`tool${cons.length ? " on" : ""}`} onClick={() => setConsSheet(true)} data-testid="sketch-constraints" title="Contraintes : horizontal, parallèle, même longueur…"><IMagnet size={22} /><span>Contraintes{cons.length ? ` (${cons.length})` : ""}</span></button>
           <button class="tool" onClick={() => setSnapSheet(true)} data-testid="snap-options"><ISettings size={22} /><span>Types</span></button>
           <button class="tool" onClick={fit} data-testid="sketch-fit"><IFit size={22} /><span>Ajuster</span></button>
         </nav>
@@ -795,6 +862,11 @@ export function SketchEditor() {
         <Sheet title={prompt.field.label} onClose={() => setPrompt(null)} testId="dim-prompt">
           <PromptForm field={prompt.field} onSubmit={(v) => { applyField(prompt.field, v, prompt.entityId); setPrompt(null); }} />
         </Sheet>
+      )}
+      {consSheet && (
+        <ConstraintsSheet entities={entities} constraints={cons} selectedId={selectedId} onClose={() => setConsSheet(false)}
+          onAdd={(c) => setConstraints([...consRef.current, c])}
+          onRemove={(id) => { pushHistory(); const c = consRef.current.filter((x) => x.id !== id); consRef.current = c; setConsRaw(c); }} />
       )}
       {snapSheet && (
         <Sheet title="Types d'accroche" onClose={() => setSnapSheet(false)} testId="snap-sheet">
