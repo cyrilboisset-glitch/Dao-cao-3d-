@@ -74,7 +74,7 @@ const tri = (x: number) => 1 - Math.abs(2 * fr(x) - 1); // triangle wave 0..1..0
 const brique = (s: number, t: number) => {
   const rows = 4, r = Math.floor(t * rows), off = (r % 2) * 0.5;
   const x = fr(s + off), y = fr(t * rows);
-  const g = Math.min(ss(0, 0.05, x), ss(0, 0.05, 1 - x)) * Math.min(ss(0, 0.12, y), ss(0, 0.12, 1 - y));
+  const g = Math.min(ss(0, 0.07, x), ss(0, 0.07, 1 - x)) * Math.min(ss(0, 0.2, y), ss(0, 0.2, 1 - y));
   return g * (0.82 + 0.18 * hash(Math.floor(s + off), r, 3));
 };
 
@@ -115,7 +115,7 @@ const planches = (s: number, t: number) => {
   const n = 4, r = Math.floor(t * n);
   const y = fr(t * n);
   const sh = hash(r, 0, 51); // each plank is cut at its own place
-  const joint = ss(0, 0.012, fr(s + sh)) * ss(0, 0.012, 1 - fr(s + sh));
+  const joint = ss(0, 0.03, fr(s + sh)) * ss(0, 0.03, 1 - fr(s + sh));
   const seam = ss(0, 0.06, y) * ss(0, 0.06, 1 - y);
   const grain = 0.35 + 0.65 * vnoise(s + sh, t, 3, 60, 53 + r);
   return clamp(seam * joint * grain);

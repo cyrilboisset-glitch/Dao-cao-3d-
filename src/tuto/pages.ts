@@ -464,6 +464,64 @@ export const PAGES: TutoPage[] = [
     see: ["selection"],
   },
   {
+    id: "texte", cat: "ops", title: "Écrire un texte sur une face", summary: "Texte en relief ou gravé, qui remplit la face tout seul.",
+    where: "Touchez une face plane → **Texte sur la face**.",
+    steps: [
+      "Touchez la face où écrire (dessus, côté…), puis **Texte sur la face**. La zone du texte est le rectangle de la face.",
+      "Tapez votre texte. Vous n'avez rien d'autre à régler : la **taille de la police**, les **retours à la ligne** et les **espaces** se calculent pour remplir la zone. Un retour à la ligne que vous tapez est conservé.",
+      "**En relief** ajoute les lettres sur la face, **Gravé** les creuse. Réglez la **hauteur** ou la **profondeur**.",
+      "**Taille de la police** : **Automatique** (la plus grande qui tient) ou **Fixe** avec une taille en mm.",
+      "**Marge**, **alignement**, **position verticale**, **rotation** (par 90°), **interligne** et **espacement des lettres** ajustent la mise en page.",
+      "Sur un disque, la zone est le carré inscrit dans le cercle.",
+    ],
+    tips: [
+      "Les lettres s'affichent en orange à l'écran pour les repérer ; le fichier STL n'a pas de couleur.",
+      "Pour imprimer le texte d'une autre couleur, voir la page « Texte de deux couleurs ».",
+      "Pour un bon rendu à l'impression : traits d'au moins 0,8 mm (l'application vous prévient) et relief d'au moins 0,6 mm.",
+      "Un texte trop long pour la zone, même à la plus petite taille, est refusé avec un message.",
+    ],
+    shots: [{ img: "texte-1", caption: "Le panneau du texte : la taille se règle toute seule pour remplir la face." }],
+    see: ["texte-couleur", "selection"],
+    words: "écriture pancarte lettres police gravure relief inscription",
+  },
+  {
+    id: "texte-couleur", cat: "ops", title: "Texte de deux couleurs (pancarte)", summary: "Changer de filament à la bonne hauteur.",
+    where: "Panneau **Texte**, en mode **En relief** sur une face horizontale.",
+    steps: [
+      "Écrivez le texte en relief sur le dessus de la pancarte.",
+      "Le panneau affiche **« Changez de filament à Z = … mm »** : c'est la hauteur de la face, là où les lettres commencent.",
+      "Dans votre trancheur, insérez un **changement de filament** (pause ou changement) à cette hauteur : le fond reste de la première couleur, les lettres sortent de la seconde.",
+    ],
+    tips: [
+      "Cela marche avec toute imprimante, y compris à pause manuelle. Le fichier STL ne contient aucune couleur : c'est le trancheur qui la donne.",
+      "Une pièce à deux corps dans un fichier 3MF n'est pas gérée : l'application ne garde qu'un seul corps.",
+    ],
+    shots: [{ img: "texte-couleur-1", caption: "L'indication de hauteur de changement de filament." }],
+    see: ["texte"],
+    words: "couleur filament pause deux couleurs multicolore",
+  },
+  {
+    id: "texture", cat: "ops", title: "États de surface (textures)", summary: "Briques, bois, bambou, moletage… en vrai relief sur des faces.",
+    where: "Touchez une ou plusieurs faces → **État de surface (texture)**.",
+    steps: [
+      "Touchez la ou les faces à texturer (plane, cylindre, sphère ou autre). Vous pouvez en toucher plusieurs avant d'ouvrir le menu.",
+      "Touchez **État de surface (texture)** puis choisissez un motif dans la bibliothèque : **Bâti et pierre** (briques, pavés, pierre, roche, béton), **Bois et fibres** (bois, planches, bambou, écorce, vannerie, cuir), **Techniques** (stries, cannelures, moletage, antidérapant, picots, nid d'abeille, quadrillage), **Organiques** (écailles, vagues, martelé, grain).",
+      "Réglez la **taille du motif** et la **hauteur du relief**. **En relief** fait sortir le motif de la face, **En creux** le creuse.",
+      "Sur une face plane, la **rotation** tourne le motif. Sur un cylindre ou une sphère, le motif se referme tout autour sans coupure.",
+      "**Lisse** retire la texture.",
+    ],
+    tips: [
+      "Le relief est réel : il apparaît dans le STL, le 3MF et l'OBJ. Il est appliqué **en dernier** : faites d'abord vos congés, trous et filets.",
+      "Les bords de la face restent plats sur quelques millimètres pour que la pièce reste étanche.",
+      "Avec une buse de 0,4 mm, un détail plus fin que 1,2 mm ne sera pas fidèle, et un relief de moins de 0,2 mm disparaît. L'application avertit.",
+      "Sur une sphère, les motifs réguliers (briques, quadrillage) se resserrent aux pôles. Roche, pierre, martelé, grain et cuir s'y comportent mieux.",
+      "Une grande surface avec un petit motif donne beaucoup de triangles : au-delà d'environ 450 000, le calcul est refusé avec un message. Agrandissez le motif ou texturez moins de faces.",
+    ],
+    shots: [{ img: "texture-1", caption: "La bibliothèque d'états de surface et ses réglages." }],
+    see: ["selection", "export"],
+    words: "texture surface relief brique bois bambou pierre moletage grain peau motif",
+  },
+  {
     id: "motif-lineaire", cat: "ops", title: "Répétition linéaire", summary: "Copier une opération en ligne.",
     where: "**Historique** → ligne de l'opération → **Répéter en ligne**.",
     steps: [
@@ -777,7 +835,7 @@ export const PAGES: TutoPage[] = [
 
 /** Page to show from the "?" button of an edit panel, by operation kind (or primitive shape). */
 export const TUTO_FOR_KIND: Record<string, string> = {
-  extrude: "extrusion", revolve: "revolution", hole: "trou", fillet: "conge", chamfer: "chanfrein", shell: "coque",
+  extrude: "extrusion", revolve: "revolution", hole: "trou", fillet: "conge", chamfer: "chanfrein", shell: "coque", text: "texte", texture: "texture",
   pattern: "motif-lineaire", thread: "filet-tige", sketch: "esquisse-rouvrir",
   box: "forme-cube", cylinder: "forme-cylindre", sphere: "forme-sphere", cone: "forme-cone", prism: "forme-prisme", trapezoid: "forme-trapeze", screw: "forme-tige",
 };

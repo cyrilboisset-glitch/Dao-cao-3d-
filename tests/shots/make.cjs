@@ -159,6 +159,17 @@ async function main() {
       await newProject(p); await addBox(p); await tapWorld(p, [-10, 5, 20]); await click(p, "act-shell"); await settle(p);
       await snap(p, "coque-1", ["p-shell-t", "shell-both"]); await click(p, "edit-cancel"); await settle(p);
     });
+    await scenario("texte", async (p) => {
+      await newProject(p); await addBox(p, 80, 30, 6); await tapWorld(p, [30, 10, 6]); await click(p, "act-text"); await settle(p);
+      await p.fill(T("p-text"), "Atelier de Cyril : bois, métal et impression 3D"); await p.locator(T("p-text")).blur(); await settle(p);
+      await snap(p, "texte-1", ["p-text", "text-zone", "text-auto"]);
+      await p.locator(T("text-fil")).scrollIntoViewIfNeeded(); await snap(p, "texte-couleur-1", ["text-fil"]); await click(p, "edit-cancel"); await settle(p);
+    });
+    await scenario("texture", async (p) => {
+      await newProject(p); await addBox(p, 60, 40, 15); await tapWorld(p, [20, 10, 15]); await click(p, "act-texture"); await settle(p);
+      await click(p, "tex-brique"); await settle(p);
+      await snap(p, "texture-1", ["tex-brique", "p-tex-pitch", "p-tex-depth"]); await click(p, "edit-cancel"); await settle(p);
+    });
     const patternShot = (name, kind, img, prep, hl) => scenario(name, async (p) => {
       await newProject(p); await demoPart(p); await click(p, "tool-history"); await p.waitForTimeout(300);
       await click(p, "hist-pattern-" + kind); await settle(p); if (prep) await prep(p);

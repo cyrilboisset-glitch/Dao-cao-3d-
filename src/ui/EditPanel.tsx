@@ -463,6 +463,7 @@ function TextForm({ f, upd, note }: { f: TextFeature; upd: Upd; note?: string })
         onBlur={(e) => upd({ ...f, text: (e.target as HTMLTextAreaElement).value })} />
       <div class="hint" data-testid="text-zone">Zone : {Math.round((zw - 2 * f.margin) * 10) / 10} × {Math.round((zh - 2 * f.margin) * 10) / 10} mm{note ? ` · ${note}` : ""}</div>
       {Number.isFinite(size) && size * 0.15 < 0.8 && <div class="hint warn" data-testid="text-thin">Traits d'environ {Math.round(size * 0.15 * 100) / 100} mm : trop fins pour une buse de 0,4 mm. Agrandissez la zone ou raccourcissez le texte.</div>}
+      {f.mode === "raised" && f.region.n[2] > 0.99 && <div class="hint" data-testid="text-fil">Pour imprimer le texte d'une autre couleur : changez de filament à Z = {Math.round(f.region.o[2] * 100) / 100} mm (début des lettres).</div>}
       <Segmented label="Mode" value={f.mode} options={[{ value: "raised", label: "En relief" }, { value: "engraved", label: "Gravé" }]} onChange={(mode) => upd({ ...f, mode })} testId="text-mode" />
       <ParamField label={f.mode === "raised" ? "Hauteur des lettres" : "Profondeur de gravure"} value={f.depth} min={0.2} max={10} step={0.1} unit="mm" testId="p-text-depth" bind={{ id: f.id, key: "text.depth" }}
         onLive={(depth) => upd({ ...f, depth }, true)} onCommit={(depth) => upd({ ...f, depth })} />

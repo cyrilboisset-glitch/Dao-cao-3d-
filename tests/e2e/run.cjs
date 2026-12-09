@@ -1741,6 +1741,68 @@ endsolid c`);
     await settle(p);
     check("le filament du projet est conservé après rechargement", (await p.evaluate(() => window.__app.doc.settings.filamentId)) === "pla-cf");
 
+    section("Texte et états de surface");
+    {
+      const tapTop = async (x, y, z) => {
+        for (let i = 0; i < 4; i++) {
+          const t = await screenOf(p, [x, y, z]);
+          await p.mouse.click(t.x, t.y); await p.waitForTimeout(350);
+          if (await p.locator(T("context-menu")).count()) return true;
+        }
+        return false;
+      };
+      await click(p, "menu-btn");
+      await click(p, "menu-new-project");
+      await settle(p);
+      await click(p, "tool-shapes"); await click(p, "shape-box"); await settle(p);
+      await setParam(p, "p-w", 80); await setParam(p, "p-d", 30); await setParam(p, "p-h", 6);
+      await click(p, "edit-ok"); await settle(p);
+      const base = (await mesh(p)).volume;
+      check("texte : menu de face proposant « Texte sur la face »", (await tapTop(30, 10, 6)) && await p.locator(T("act-text")).count() === 1);
+      await click(p, "act-text"); await settle(p);
+      check("texte : panneau ouvert, zone de la face affichée", await p.locator(T("p-text")).count() === 1 && /Zone : 76 × 26/.test(await p.locator(T("text-zone")).innerText()), await p.locator(T("text-zone")).innerText());
+      await p.fill(T("p-text"), "Atelier de Cyril : bois, métal et impression 3D");
+      await p.locator(T("p-text")).blur();
+      await settle(p);
+      const zone = await p.locator(T("text-zone")).innerText();
+      const tm = await mesh(p);
+      check("texte long : taille et retours à la ligne automatiques (plusieurs lignes)", /Taille [\d.,]+ mm · [2-9] lignes/.test(zone), zone);
+      check("texte en relief : volume ajouté, hauteur +1 mm, étanche", tm.watertight && tm.volume > base + 30 && approx(tm.bbox.max[2], 7, 1e-2), `${tm.volume} ${tm.bbox.max[2]}`);
+      check("texte : indication du changement de filament à Z = 6", /Z = 6 mm/.test(await p.locator(T("text-fil")).innerText()));
+      await click(p, "text-mode");
+      await p.locator(`${T("text-mode")} button[data-value=engraved]`).click(); await settle(p);
+      const tg = await mesh(p);
+      check("texte gravé : volume retiré, pas de dépassement", tg.watertight && tg.volume < base - 20 && approx(tg.bbox.max[2], 6, 1e-2), `${tg.volume}`);
+      await p.locator(`${T("text-mode")} button[data-value=raised]`).click(); await settle(p);
+      await p.locator(`${T("text-auto")} button[data-value=fixed]`).click(); await settle(p);
+      check("taille fixe : le champ de taille apparaît", await p.locator(T("p-text-size")).count() === 1);
+      await p.locator(`${T("text-auto")} button[data-value=auto]`).click(); await settle(p);
+      await click(p, "edit-ok"); await settle(p);
+      check("texte validé : opération « Texte » dans l'historique", await p.evaluate(() => window.__app.doc.features.some((f) => f.kind === "text")));
+
+      // surface texture on the top face
+      check("texture : menu de face proposant « État de surface »", (await tapTop(10, -15, 3)) && await p.locator(T("act-texture")).count() === 1);
+      const b0 = await mesh(p);
+      await click(p, "act-texture"); await settle(p);
+      check("texture : 23 motifs dans la bibliothèque", await p.locator("button.tex-tile").count() === 23, String(await p.locator("button.tex-tile").count()));
+      await click(p, "tex-brique"); await settle(p);
+      const tx = await mesh(p);
+      check("texture briques : relief réel (triangles, volume, hauteur), pièce étanche", tx.watertight && tx.triangles > b0.triangles + 300 && tx.volume > b0.volume + 3 && tx.bbox.max[2] > b0.bbox.max[2] - 1e-6, `${tx.triangles} ${tx.volume - b0.volume}`);
+      await p.locator(`${T("tex-mode")} button[data-value=hollow]`).click(); await settle(p);
+      const th = await mesh(p);
+      check("texture en creux : volume retiré", th.watertight && th.volume < b0.volume - 2, `${th.volume - b0.volume}`);
+      await click(p, "tex-grain"); await settle(p);
+      check("texture grain : s'applique, pièce étanche", (await mesh(p)).watertight);
+      await click(p, "edit-ok"); await settle(p);
+      await click(p, "menu-btn"); await click(p, "menu-export"); await p.waitForTimeout(400);
+      const [dlt] = await Promise.all([p.waitForEvent("download", { timeout: 120000 }), click(p, "export-stl")]);
+      const pt = path.join(fs.mkdtempSync(path.join(require("os").tmpdir(), "stl-")), "tex.stl");
+      await dlt.saveAs(pt);
+      const stT = parseStl(fs.readFileSync(pt));
+      check("STL avec texte et texture : étanche, plus de triangles que la pièce lisse", stT.sizeOk && stT.triangles > b0.triangles + 300 && stT.volume > 0, `${stT.triangles}`);
+      await p.keyboard.press("Escape"); await settle(p);
+    }
+
     section("Glossaire et tutoriels");
     {
       await click(p, "menu-btn");

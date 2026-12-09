@@ -293,7 +293,7 @@ function applyOne(work: Work, mesh: MeshResult, f: TextureFeature): { work: Work
   const mappers = new Map<number, Mapper>();
   for (const fi of selected) mappers.set(fi, faceMapper(work, fi, mesh.faces[fi], f.pitch, f.rot));
 
-  const h = Math.max(0.15, f.pitch / 8);
+  const h = Math.max(0.15, f.pitch / 20);
   const w2 = refine(work, selected, h);
   const T = w2.tf.length;
   const W = w2.wpos.length / 3;
