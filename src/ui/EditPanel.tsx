@@ -4,7 +4,7 @@ import {
   cancelEdit, commitEdit, currentEditStatus, deleteFeature, state, updateFeature, useApp,
 } from "../app";
 import type {
-  BoolMode, ChamferFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, PrimitiveFeature, RevolveFeature, Vec3,
+  BoolMode, ChamferFeature, PatternFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, PrimitiveFeature, RevolveFeature, Vec3,
 } from "../model/types";
 import { MODE_LABEL, SHAPE_LABEL, featureLabel, planeFromFace } from "../model/doc";
 import { Btn, ParamField, Segmented, Toggle } from "./components";
@@ -41,6 +41,7 @@ export function EditPanel() {
         {f.kind === "hole" && <HoleForm f={f} upd={upd} />}
         {f.kind === "fillet" && <FilletForm f={f} upd={upd} minLen={minEdgeLen(f.edges, mesh)} />}
         {f.kind === "chamfer" && <ChamferForm f={f} upd={upd} minLen={minEdgeLen(f.edges, mesh)} />}
+        {f.kind === "pattern" && <PatternForm f={f} upd={upd} />}
       </div>
       {status && !status.ok && (
         <div class="alert error" role="alert" data-testid="edit-error"><IWarn size={18} />{status.message}</div>
@@ -62,6 +63,7 @@ function titleOf(f: Feature): string {
     case "hole": return "Trou";
     case "fillet": return "Congé";
     case "chamfer": return "Chanfrein";
+    case "pattern": return f.type === "mirror" ? "Symétrie" : "Répétition";
     default: return "Esquisse";
   }
 }
@@ -210,6 +212,51 @@ function ChamferForm({ f, upd, minLen }: { f: ChamferFeature; upd: Upd; minLen: 
       <div class="hint">{f.edges.length} arête{f.edges.length > 1 ? "s" : ""} chanfreinée{f.edges.length > 1 ? "s" : ""}.</div>
       <ParamField label="Distance" value={f.d} min={0.1} max={Math.max(5, Math.min(30, minLen / 2))} step={0.1} unit="mm" testId="p-d" bind={{ id: f.id, key: "d" }}
         onLive={(d) => upd({ ...f, d }, true)} onCommit={(d) => upd({ ...f, d })} />
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------- pattern --
+
+const AXES: { value: "x" | "y" | "z"; label: string }[] = [{ value: "x", label: "X" }, { value: "y", label: "Y" }, { value: "z", label: "Z" }];
+const axisVec = (a: "x" | "y" | "z"): Vec3 => (a === "x" ? [1, 0, 0] : a === "y" ? [0, 1, 0] : [0, 0, 1]);
+const axisOf = (v: Vec3): "x" | "y" | "z" => (Math.abs(v[0]) > 0.5 ? "x" : Math.abs(v[1]) > 0.5 ? "y" : "z");
+
+function PatternForm({ f, upd }: { f: PatternFeature; upd: Upd }) {
+  const src = state.doc.features.find((x) => x.id === f.source);
+  return (
+    <>
+      <div class="hint">Répète : <b>{src ? featureLabel(src) : "(opération supprimée)"}</b></div>
+      <Segmented label="Type" value={f.type} options={[{ value: "linear", label: "En ligne" }, { value: "circular", label: "Circulaire" }, { value: "mirror", label: "Symétrie" }]} onChange={(type) => upd({ ...f, type })} testId="pattern-type" />
+      {f.type !== "mirror" && (
+        <ParamField label="Nombre d'exemplaires (l'original compte)" value={f.count} min={2} max={24} step={1} testId="pat-count"
+          onLive={(v) => upd({ ...f, count: Math.round(v) }, true)} onCommit={(v) => upd({ ...f, count: Math.round(v) })} />
+      )}
+      {f.type === "linear" && (["X", "Y", "Z"] as const).map((n, i) => (
+        <ParamField key={n} label={`Écart ${n}`} value={f.step[i]} min={-1000} max={100} step={1} unit="mm" testId={`pat-step-${n}`}
+          onLive={(v) => upd({ ...f, step: setAt(f.step, i, v) }, true)} onCommit={(v) => upd({ ...f, step: setAt(f.step, i, v) })} />
+      ))}
+      {f.type === "circular" && (
+        <>
+          <Segmented label="Axe de rotation" value={axisOf(f.axis)} options={AXES} onChange={(a) => upd({ ...f, axis: axisVec(a) })} testId="pat-axis" />
+          <ParamField label="Angle total (360° = tour complet)" value={f.angle} min={1} max={360} step={1} unit="°" testId="pat-angle"
+            onLive={(v) => upd({ ...f, angle: v }, true)} onCommit={(v) => upd({ ...f, angle: v })} />
+          <details class="more">
+            <summary>Centre de rotation</summary>
+            {(["X", "Y", "Z"] as const).map((n, i) => (
+              <ParamField key={n} label={n} value={f.center[i]} min={-1000} max={150} step={1} unit="mm" testId={`pat-center-${n}`}
+                onLive={(v) => upd({ ...f, center: setAt(f.center, i, v) }, true)} onCommit={(v) => upd({ ...f, center: setAt(f.center, i, v) })} />
+            ))}
+          </details>
+        </>
+      )}
+      {f.type === "mirror" && (
+        <>
+          <Segmented label="Plan de symétrie perpendiculaire à" value={f.mirrorAxis} options={AXES} onChange={(mirrorAxis) => upd({ ...f, mirrorAxis })} testId="pat-mirror-axis" />
+          <ParamField label="Position du plan" value={f.offset} min={-1000} max={100} step={1} unit="mm" testId="pat-offset"
+            onLive={(v) => upd({ ...f, offset: v }, true)} onCommit={(v) => upd({ ...f, offset: v })} />
+        </>
+      )}
     </>
   );
 }

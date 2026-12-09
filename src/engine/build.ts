@@ -5,7 +5,7 @@ import {
 } from "replicad";
 import type {
   BoolMode, EdgeRef, ExtrudeFeature, FilletFeature, ChamferFeature, HoleFeature, PlaneDef,
-  PrimitiveFeature, RevolveFeature, SketchFeature, Vec3,
+  PatternFeature, PrimitiveFeature, RevolveFeature, SketchFeature, Vec3,
 } from "../model/types";
 import { analyzeProfile, orderProfile, type Loop } from "../sketch/profile";
 import { same } from "../sketch/geometry";
@@ -227,4 +227,29 @@ export function combine(prev: Shape3D | null, tool: Shape3D, mode: BoolMode): Sh
     throw new FeatureError(mode === "intersect" ? "Les deux volumes ne se recouvrent pas : l'intersection est vide." : "Le résultat est vide.");
   }
   return out;
+}
+
+// -------------------------------------------------------------- patterns ----
+
+/** One transform per extra copy of a pattern (the original operation is already in the part). */
+export function patternMoves(f: PatternFeature): ((tool: Shape3D) => Shape3D)[] {
+  if (f.type === "mirror") {
+    const n: Vec3 = f.mirrorAxis === "x" ? [1, 0, 0] : f.mirrorAxis === "y" ? [0, 1, 0] : [0, 0, 1];
+    const origin: Vec3 = [n[0] * f.offset, n[1] * f.offset, n[2] * f.offset];
+    return [(t) => t.mirror(n, origin)];
+  }
+  const count = Math.round(f.count);
+  if (!Number.isFinite(count) || count < 2) throw new FeatureError("Il faut au moins 2 exemplaires (l'original compte).");
+  if (count > 200) throw new FeatureError("Trop d'exemplaires (200 au maximum).");
+  const moves: ((tool: Shape3D) => Shape3D)[] = [];
+  if (f.type === "linear") {
+    if (Math.hypot(...f.step) < 1e-6) throw new FeatureError("L'écart entre les exemplaires doit être supérieur à zéro.");
+    for (let i = 1; i < count; i++) moves.push((t) => t.translate(f.step[0] * i, f.step[1] * i, f.step[2] * i));
+  } else {
+    if (Math.hypot(...f.axis) < 1e-9) throw new FeatureError("L'axe de la répétition est invalide.");
+    const full = Math.abs(f.angle - 360) < 1e-9 || f.angle >= 360;
+    const per = full ? 360 / count : f.angle / (count - 1);
+    for (let i = 1; i < count; i++) moves.push((t) => t.rotate(per * i, f.center, f.axis));
+  }
+  return moves;
 }

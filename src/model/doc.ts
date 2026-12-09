@@ -1,5 +1,5 @@
 // Document helpers: creation, defaults, labels, validation of imported projects.
-import type { Variable,
+import type { PatternFeature, Variable,
   DocumentModel, ExtrudeFeature, Feature, HoleFeature, PlaneDef, PrimitiveFeature, PrimitiveShape,
   RevolveFeature, SketchFeature, Vec3,
 } from "./types";
@@ -37,6 +37,9 @@ export function moveProblem(doc: DocumentModel, id: string, to: number): string 
   for (const x of next) {
     if ((x.kind === "extrude" || x.kind === "revolve") && (pos.get(x.sketch) ?? -1) > (pos.get(x.id) ?? 0)) {
       return "Une extrusion ou une révolution doit rester après son esquisse.";
+    }
+    if (x.kind === "pattern" && (pos.get(x.source) ?? -1) > (pos.get(x.id) ?? 0)) {
+      return "Une répétition doit rester après l'opération qu'elle répète.";
     }
   }
   return null;
@@ -96,6 +99,15 @@ export function defaultRevolve(sketch: string): RevolveFeature {
   return { id: newId("f"), kind: "revolve", sketch, angle: 360, axis: "y", mode: "union" };
 }
 
+export const PATTERN_SOURCES = new Set(["primitive", "extrude", "revolve", "hole"]);
+
+export function defaultPattern(source: string, type: PatternFeature["type"] = "linear"): PatternFeature {
+  return {
+    id: newId("f"), kind: "pattern", source, type, count: 3, step: [20, 0, 0],
+    center: [0, 0, 0], axis: [0, 0, 1], angle: 360, mirrorAxis: "x", offset: 0,
+  };
+}
+
 export function defaultHole(point: Vec3, normal: Vec3): HoleFeature {
   return { id: newId("f"), kind: "hole", point, normal, dia: 5, depth: null, type: "simple", cbDia: 10, cbDepth: 3 };
 }
@@ -115,6 +127,7 @@ export function featureLabel(f: Feature, doc?: DocumentModel): string {
     case "hole": return f.type === "cbore" ? "Trou lamé" : f.type === "csink" ? "Trou fraisé" : "Trou";
     case "fillet": return `Congé R${fmt(f.r)}`;
     case "chamfer": return `Chanfrein ${fmt(f.d)}`;
+    case "pattern": return f.type === "mirror" ? "Symétrie" : f.type === "circular" ? `Répétition circulaire ×${f.count}` : `Répétition linéaire ×${f.count}`;
   }
   void doc;
 }
@@ -142,7 +155,7 @@ export function serializeProject(doc: DocumentModel): string {
 }
 
 const isVec = (v: unknown, n: number): boolean => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x));
-const KINDS = new Set(["primitive", "sketch", "extrude", "revolve", "hole", "fillet", "chamfer"]);
+const KINDS = new Set(["primitive", "sketch", "extrude", "revolve", "hole", "fillet", "chamfer", "pattern"]);
 
 /** Parses and validates an imported project. Throws a French message on any problem. */
 export function parseProject(text: string): DocumentModel {

@@ -50,3 +50,7 @@ export const fillet = (edges: EdgeRef[], r: number): FilletFeature => ({ id: id(
 export const chamfer = (edges: EdgeRef[], d: number): ChamferFeature => ({ id: id(), kind: "chamfer", edges, d });
 
 export const near = (a: number, b: number, rel = 1e-3, abs = 1e-3) => Math.abs(a - b) <= Math.max(abs, rel * Math.abs(b));
+
+import { defaultPattern } from "../src/model/doc";
+import type { PatternFeature } from "../src/model/types";
+export const pattern = (source: Feature, o: Partial<PatternFeature> = {}): PatternFeature => ({ ...defaultPattern(source.id), ...o });

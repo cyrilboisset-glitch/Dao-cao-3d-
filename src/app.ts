@@ -3,7 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { EngineClient } from "./engine/client";
 import type { ComputeResult, DocumentModel, EdgeRef, Feature, PlaneDef, PrimitiveShape, SketchEntity, Variable, Vec3 } from "./model/types";
 import {
-  applyBindings, moveProblem, variableProblem, variableValues, createDoc, defaultExtrude, defaultHole, defaultPrimitive, defaultRevolve, defaultSketch, featureLabel, getFeature,
+  applyBindings, defaultPattern, PATTERN_SOURCES, moveProblem, variableProblem, variableValues, createDoc, defaultExtrude, defaultHole, defaultPrimitive, defaultRevolve, defaultSketch, featureLabel, getFeature,
   parseProject, planeFromFace, replaceFeature, serializeProject, usedSketches, withFeatures,
 } from "./model/doc";
 import { DEFAULT_FILAMENT_ID } from "./model/profiles";
@@ -234,6 +234,14 @@ export function startExtrude(sketchId: string, mode: "union" | "cut" = state.res
   if (state.edit || state.sketch) return;
   addAndEdit(defaultExtrude(sketchId, mode));
 }
+export function startPattern(sourceId: string, type: "linear" | "circular" | "mirror" = "linear") {
+  if (state.edit || state.sketch) return;
+  const src = getFeature(state.doc, sourceId);
+  if (!src || !PATTERN_SOURCES.has(src.kind)) return;
+  const p = defaultPattern(sourceId, type);
+  if (src.kind === "hole") p.step = [Math.round(src.dia * 3 * 2) / 2, 0, 0];
+  addAndEdit(p);
+}
 export function startRevolve(sketchId: string) {
   if (state.edit || state.sketch) return;
   addAndEdit(defaultRevolve(sketchId));
@@ -292,6 +300,8 @@ export function deleteFeature(id: string) {
   let features = state.doc.features.filter((x) => x.id !== id);
   // deleting a sketch also deletes the operations that depend on it
   if (f.kind === "sketch") features = features.filter((x) => !((x.kind === "extrude" || x.kind === "revolve") && x.sketch === id));
+  // a repetition cannot outlive the operation it repeats
+  features = features.filter((x) => !(x.kind === "pattern" && x.source === id));
   commit(withFeatures(state.doc, features));
   toast(`« ${featureLabel(f)} » supprimé. Vous pouvez annuler.`, "info");
 }

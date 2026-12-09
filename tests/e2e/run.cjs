@@ -1039,6 +1039,57 @@ async function main() {
     await p.keyboard.press("Control+z");
     await settle(p);
 
+    // ---- patterns
+    section("Répétitions et symétrie");
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    await click(p, "project-new");
+    await settle(p);
+    await click(p, "tool-shapes");
+    await click(p, "shape-box");
+    await settle(p);
+    await setParam(p, "p-w", 100); await setParam(p, "p-d", 20); await setParam(p, "p-h", 10);
+    await click(p, "edit-ok");
+    await settle(p);
+    await click(p, "tool-shapes");
+    await click(p, "shape-cylinder");
+    await settle(p);
+    await p.locator(`${T("mode")} button[data-value=cut]`).click();
+    await setParam(p, "p-r", 6); // diameter 6 mm
+    await setParam(p, "p-h", 30);
+    await p.locator("summary", { hasText: "Position" }).click();
+    await setParam(p, "pos-Z", 0); // through the plate (the default sits on top of the part)
+    await click(p, "edit-ok");
+    await settle(p);
+    await click(p, "tool-history");
+    const base1 = (await mesh(p)).volume;
+    check("un trou découpé", approx(base1, 100 * 20 * 10 - Math.PI * 9 * 10, 1e-3), String(base1));
+    await p.locator(T("feature-item")).nth(1).locator(T("hist-pattern-linear")).click();
+    await settle(p);
+    await setParam(p, "pat-count", 3);
+    await setParam(p, "pat-step-X", 20);
+    const pm = await mesh(p);
+    check("répétition en ligne : 3 trous", pm && approx(pm.volume, 100 * 20 * 10 - 3 * Math.PI * 9 * 10, 1e-3) && pm.watertight, pm && String(pm.volume));
+    await p.locator(`${T("pattern-type")} button[data-value=circular]`).click();
+    await settle(p);
+    await setParam(p, "pat-count", 4);
+    const pc = await mesh(p);
+    // 4 holes around the origin: the original sits on the axis, so the copies coincide with it
+    check("répétition circulaire acceptée (trou sur l'axe : copies confondues)", pc && pc.watertight);
+    await p.locator(`${T("pattern-type")} button[data-value=mirror]`).click();
+    await settle(p);
+    await p.locator(`${T("pat-mirror-axis")} button[data-value=x]`).click();
+    await setParam(p, "pat-offset", 15);
+    const pmir = await mesh(p);
+    check("symétrie : un deuxième trou de l'autre côté du plan x = 15", pmir && approx(pmir.volume, 100 * 20 * 10 - 2 * Math.PI * 9 * 10, 1e-3) && pmir.watertight, pmir && String(pmir.volume));
+    await click(p, "edit-ok");
+    await settle(p);
+    if (await p.locator(T("history-panel")).count() === 0) await click(p, "tool-history");
+    check("la répétition apparaît dans l'arbre", (await p.locator(T("feature-item")).last().innerText()).includes("Symétrie"));
+    await p.locator(T("feature-item")).nth(1).locator(T("feature-delete")).click();
+    await settle(p);
+    check("supprimer l'opération source supprime sa répétition", await p.locator(T("feature-item")).count() === 1);
+
     // ---- robustness: refused operations and broken dependencies
     section("Robustesse : opérations refusées, dépendances cassées");
     await click(p, "menu-btn");

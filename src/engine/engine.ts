@@ -1,9 +1,10 @@
 // The CAD engine: replays the feature list with a checkpoint cache (only what changed is
 // recomputed), rejects results that are not watertight, and meshes the final shape.
 import { measureVolume, type Shape3D } from "replicad";
-import type { ComputeResult, DocumentModel, Feature, FeatureStatus, SketchFeature } from "../model/types";
+import type { BoolMode, ComputeResult, DocumentModel, Feature, FeatureStatus, SketchFeature } from "../model/types";
+import { PATTERN_SOURCES } from "../model/doc";
 import {
-  FeatureError, buildChamfer, buildExtrude, buildFillet, buildHole, buildPrimitive, buildRevolve, combine,
+  FeatureError, patternMoves, buildChamfer, buildExtrude, buildFillet, buildHole, buildPrimitive, buildRevolve, combine,
 } from "./build";
 import { isWatertightShape, meshShape, toBinaryStl, type MeshOptions } from "./mesh";
 import { to3mf, toObj } from "./formats";
@@ -59,8 +60,48 @@ export class Engine {
     this.lastMesh = null;
   }
 
-  private apply(f: Feature, prev: Shape3D | null, sketches: Map<string, SketchFeature>): { shape: Shape3D | null; owned: boolean } {
+  /** The solid an operation adds or removes (before it is combined), or null for operations that work on the whole part. */
+  private toolOf(f: Feature, prev: Shape3D | null, sketches: Map<string, SketchFeature>): { tool: Shape3D; mode: BoolMode } | null {
     switch (f.kind) {
+      case "primitive": return { tool: buildPrimitive(f), mode: f.mode };
+      case "extrude": {
+        const sk = sketches.get(f.sketch);
+        if (!sk) throw new FeatureError("L'esquisse de cette extrusion n'existe plus.");
+        return { tool: buildExtrude(f, sk, this.bigLen(prev)), mode: f.mode };
+      }
+      case "revolve": {
+        const sk = sketches.get(f.sketch);
+        if (!sk) throw new FeatureError("L'esquisse de cette révolution n'existe plus.");
+        return { tool: buildRevolve(f, sk), mode: f.mode };
+      }
+      case "hole": return { tool: buildHole(f, this.bigLen(prev)), mode: "cut" };
+      default: return null;
+    }
+  }
+
+  private apply(f: Feature, prev: Shape3D | null, sketches: Map<string, SketchFeature>, byId: Map<string, Feature>): { shape: Shape3D | null; owned: boolean } {
+    switch (f.kind) {
+      case "pattern": {
+        if (!prev) throw new FeatureError("Il faut un volume avant une répétition.");
+        const src = byId.get(f.source);
+        if (!src || src.suppressed || !PATTERN_SOURCES.has(src.kind)) throw new FeatureError("L'opération à répéter n'existe plus ou est désactivée.");
+        const made = this.toolOf(src, prev, sketches);
+        if (!made) throw new FeatureError("Cette opération ne peut pas être répétée.");
+        let acc: Shape3D = prev;
+        let accOwned = false;
+        try {
+          for (const move of patternMoves(f)) {
+            const copy = move(made.tool.clone()); // replicad transforms consume their input: work on a clone
+            let next: Shape3D;
+            try { next = combine(acc, copy, made.mode); } finally { copy.delete(); }
+            if (accOwned) acc.delete();
+            acc = next;
+            accOwned = true;
+          }
+        } finally { made.tool.delete(); }
+        if (!accOwned) throw new FeatureError("La répétition ne produit aucune copie.");
+        return { shape: acc, owned: true };
+      }
       case "sketch":
         return { shape: prev, owned: false };
       case "primitive": {
@@ -95,12 +136,13 @@ export class Engine {
   /** Recomputes entries from index `from` on, using the document's features. */
   private runFrom(from: number, features: Feature[], jsons: string[]) {
     const sketches = new Map<string, SketchFeature>();
-    for (const f of features) if (f.kind === "sketch") sketches.set(f.id, f);
+    const byId = new Map<string, Feature>();
+    for (const f of features) { byId.set(f.id, f); if (f.kind === "sketch") sketches.set(f.id, f); }
     for (let i = from; i < features.length; i++) {
       const prev = i > 0 ? this.cache[i - 1].shape : null;
       let entry: Entry;
       try {
-        const r = this.apply(features[i], prev, sketches);
+        const r = this.apply(features[i], prev, sketches, byId);
         entry = { json: jsons[i], shape: r.shape, owned: r.owned, status: { ok: true }, validated: !r.owned };
       } catch (e) {
         entry = { json: jsons[i], shape: prev, owned: false, status: { ok: false, message: describeError(e) }, validated: true };

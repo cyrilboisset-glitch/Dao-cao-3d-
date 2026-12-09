@@ -123,6 +123,25 @@ export interface ChamferFeature extends FeatureBase {
   d: number;
 }
 
+/** Repeats or mirrors another operation (a hole, a shape, an extrusion or a revolution) with the same Add/Remove mode. */
+export interface PatternFeature extends FeatureBase {
+  kind: "pattern";
+  /** Id of the operation being repeated. */
+  source: string;
+  type: "linear" | "circular" | "mirror";
+  /** linear / circular: total number of copies, the original included. */
+  count: number;
+  /** linear: offset between two copies (mm). */
+  step: Vec3;
+  /** circular: axis through `center` along `axis`; `angle` = total sweep in degrees (360 = full turn, copies evenly spaced). */
+  center: Vec3;
+  axis: Vec3;
+  angle: number;
+  /** mirror: plane perpendicular to `mirrorAxis` at `offset` mm from the origin along it. */
+  mirrorAxis: Axis;
+  offset: number;
+}
+
 export type Feature =
   | PrimitiveFeature
   | SketchFeature
@@ -130,7 +149,8 @@ export type Feature =
   | RevolveFeature
   | HoleFeature
   | FilletFeature
-  | ChamferFeature;
+  | ChamferFeature
+  | PatternFeature;
 
 export type FeatureKind = Feature["kind"];
 

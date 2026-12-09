@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   cancelEdit, clearSelection, commitEdit, applyUpdate, deleteFeature, editFeature, fitView, moveFeature, redo, renameFeature, setDensity, toggleSuppressed, renameProject, requestView, saveNow, set,
-  sketchIsUsed, startExtrude, startRevolve, state, undo, useApp, type ViewName,
+  sketchIsUsed, startExtrude, startPattern, startRevolve, state, undo, useApp, type ViewName,
 } from "../app";
-import { featureLabel, fmt, moveProblem } from "../model/doc";
+import { PATTERN_SOURCES, featureLabel, fmt, moveProblem } from "../model/doc";
 import { analyzeProfile } from "../sketch/profile";
 import { Btn, Segmented } from "./components";
 import { Dialogs } from "./Dialogs";
@@ -91,7 +91,7 @@ function Toolbar() {
 
 // ---------------------------------------------------------------------- history --
 
-const KIND_ICON = { primitive: ICube, sketch: ISketch, extrude: IExtrude, revolve: IRevolve, hole: IHole, fillet: IFillet, chamfer: IChamfer } as const;
+const KIND_ICON = { pattern: IList, primitive: ICube, sketch: ISketch, extrude: IExtrude, revolve: IRevolve, hole: IHole, fillet: IFillet, chamfer: IChamfer } as const;
 
 function HistoryPanel() {
   const app = useApp();
@@ -140,6 +140,13 @@ function HistoryPanel() {
                 <button class="icon-btn" onClick={() => moveFeature(f.id, -1)} disabled={i === 0 || !!moveProblem(app.doc, f.id, i - 1)} aria-label="Monter" data-testid="feature-up"><IUp size={18} /></button>
                 <button class="icon-btn" onClick={() => moveFeature(f.id, 1)} disabled={i === app.doc.features.length - 1 || !!moveProblem(app.doc, f.id, i + 1)} aria-label="Descendre" data-testid="feature-down"><IDown size={18} /></button>
                 <button class="icon-btn" onClick={() => toggleSuppressed(f.id)} aria-pressed={!!f.suppressed} aria-label={f.suppressed ? `Réactiver ${featureLabel(f)}` : `Désactiver ${featureLabel(f)}`} data-testid="feature-toggle">{f.suppressed ? <IEyeOff size={18} /> : <IEye size={18} />}</button>
+                {PATTERN_SOURCES.has(f.kind) && !f.suppressed && (
+                  <span class="feature-actions" data-testid="pattern-actions">
+                    <Btn onClick={() => startPattern(f.id, "linear")} testId="hist-pattern-linear">Répéter en ligne</Btn>
+                    <Btn onClick={() => startPattern(f.id, "circular")} testId="hist-pattern-circular">Circulaire</Btn>
+                    <Btn onClick={() => startPattern(f.id, "mirror")} testId="hist-pattern-mirror">Symétrie</Btn>
+                  </span>
+                )}
                 {f.kind === "sketch" && !used && closed && !f.suppressed && (
                   <span class="feature-actions">
                     <Btn onClick={() => startExtrude(f.id)} testId="hist-extrude"><IExtrude size={16} />Extruder</Btn>
