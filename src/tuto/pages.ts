@@ -518,7 +518,7 @@ export const PAGES: TutoPage[] = [
       "Une grande surface avec un petit motif donne beaucoup de triangles : au-delà d'environ 450 000, le calcul est refusé avec un message. Agrandissez le motif ou texturez moins de faces.",
     ],
     shots: [{ img: "texture-1", caption: "La bibliothèque d'états de surface et ses réglages." }],
-    see: ["selection", "export"],
+    see: ["selection", "export-stl"],
     words: "texture surface relief brique bois bambou pierre moletage grain peau motif",
   },
   {
