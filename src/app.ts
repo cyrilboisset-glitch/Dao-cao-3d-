@@ -392,11 +392,11 @@ export function coplanarSketch(doc: DocumentModel, plane: PlaneDef) {
   return null;
 }
 
-export function sketchOfSession(): { entities: SketchEntity[]; plane: PlaneDef; constraints: Constraint[] } | null {
+export function sketchOfSession(): { entities: SketchEntity[]; plane: PlaneDef; constraints: Constraint[]; bind: Record<string, string> } | null {
   const s = state.sketch;
   if (!s) return null;
   const f = getFeature(state.doc, s.featureId);
-  return { plane: s.plane, entities: f && f.kind === "sketch" ? f.entities : [], constraints: f && f.kind === "sketch" ? f.constraints ?? [] : [] };
+  return { plane: s.plane, entities: f && f.kind === "sketch" ? f.entities : [], constraints: f && f.kind === "sketch" ? f.constraints ?? [] : [], bind: f && f.kind === "sketch" ? f.bind ?? {} : {} };
 }
 
 export function cancelSketch() {
@@ -404,24 +404,27 @@ export function cancelSketch() {
 }
 
 /** Ends the sketch editor. A new non-empty sketch is added; then, if it has a closed profile, extrusion starts. */
-export function finishSketch(entities: SketchEntity[], constraints: Constraint[] = []) {
+export function finishSketch(entities: SketchEntity[], constraints: Constraint[] = [], bindIn: Record<string, string> = {}) {
   const s = state.sketch;
   if (!s) return;
   set({ sketch: null });
   const before = s.base;
+  // a binding whose shape was deleted is dropped; the others are applied (the stored numbers are the last evaluation)
+  const bind = Object.fromEntries(Object.entries(bindIn).filter(([k]) => entities.some((e) => k.startsWith(`e:${e.id}:`))));
+  const bindField = Object.keys(bind).length ? { bind } : {};
   if (s.isNew) {
     if (!entities.length) return;
-    const f = { ...defaultSketch(s.plane), id: s.featureId, entities, ...(constraints.length ? { constraints } : {}) };
+    const f = { ...defaultSketch(s.plane), id: s.featureId, entities, ...(constraints.length ? { constraints } : {}), ...bindField };
     const doc = withFeatures(before, [...before.features, f]);
-    commit(doc);
+    commit(applyBindings(doc));
     const closed = analyzeProfile(entities).loops.length > 0;
     if (closed) startExtrude(f.id);
     else toast("Esquisse enregistrée, mais aucun contour fermé : fermez la forme pour l'extruder.", "info");
   } else {
     const old = getFeature(before, s.featureId);
-    if (old && old.kind === "sketch" && (JSON.stringify(old.entities) !== JSON.stringify(entities) || JSON.stringify(old.constraints ?? []) !== JSON.stringify(constraints))) {
+    if (old && old.kind === "sketch" && (JSON.stringify(old.entities) !== JSON.stringify(entities) || JSON.stringify(old.constraints ?? []) !== JSON.stringify(constraints) || JSON.stringify(old.bind ?? {}) !== JSON.stringify(bind))) {
       const hadProfile = analyzeProfile(old.entities).loops.length > 0;
-      commit(replaceFeature(before, { ...old, entities, constraints: constraints.length ? constraints : undefined }));
+      commit(applyBindings(replaceFeature(before, { ...old, entities, constraints: constraints.length ? constraints : undefined, bind: Object.keys(bind).length ? bind : undefined })));
       // a reopened sketch that only held helpers and now has a closed contour goes straight to extrusion
       if (!hadProfile && !sketchIsUsed(old.id) && analyzeProfile(entities).loops.length > 0) startExtrude(old.id);
     }
@@ -610,7 +613,7 @@ export function addLibraryPart(id: string, values: Record<string, number>): stri
   const part = LIBRARY.find((p) => p.id === id)!;
   const names = new Set((state.doc.variables ?? []).map((v) => v.name));
   let i = 1;
-  const base = ({ spacer: "entretoise", "open-box": "boite", "plate-hole": "plaque", tube: "tube" } as Record<string, string>)[id] ?? "piece";
+  const base = ({ spacer: "entretoise", "open-box": "boite", "plate-hole": "plaque", tube: "tube", magnet: "aimant", insert: "insert", bearing: "roulement", nut: "ecrou", keyhole: "serrure", pin: "pion", "pin-socket": "logement_pion", tenon: "tenon", mortise: "mortaise", "dovetail-rail": "rail", "dovetail-groove": "rainure_aronde", "t-slot": "rainure_t", "t-slider": "coulisse_t", nub: "ergot", clip: "clip", "quarter-pin": "quart_tour_tenon", "quarter-slot": "quart_tour_fente", "hinge-pin": "charniere", "hinge-flex": "charniere_souple" } as Record<string, string>)[id] ?? id.replace(/-/g, "_");
   while ([...names].some((n) => n.startsWith(`${base}${i}_`))) i++;
   const mesh = state.result?.mesh;
   // beside the current part, on the ground, so the new body does not merge into it

@@ -114,9 +114,20 @@ Principes qui garantissent la fiabilité :
   circulaire, miroir), coque, trous pour vis métriques (passage / taraudage, jeux saisis par filament), exports 3MF et OBJ,
   bibliothèque de pièces paramétriques (entretoise, boîte ouverte, plaque percée, tube : cotes = variables) et import STL en
   référence fantôme (affichage seul, non exporté, non conservé).
-  **Pas encore fait** : filetage hélicoïdal réel, fixations (écrou captif, insert, queue d'aronde, rainure en T, clips,
-  quart de tour, tenon-mortaise, aimant, trou de serrure, logement de roulement), charnières, contraintes sur rectangles/arcs/polygones,
-  cotes d'esquisse liées aux variables, STL importé combinable avec la pièce.
+  **Aussi fait pour finir la phase 2** :
+  - filetage hélicoïdal réel (profil ISO 60°) : trou taraudé (case « Filet hélicoïdal réel », profondeur obligatoire) et forme
+    « Tige filetée ». Calcul de quelques secondes ; profil simplifié (pas de rayon de raccordement en fond de filet) ;
+  - nouvelles formes : prisme (hexagone…), trapèze (queue d'aronde), tige filetée ;
+  - contraintes sur toutes les formes d'esquisse (rectangle, polygone, arc, ellipse en plus des lignes et cercles) ;
+  - cotes d'esquisse liées aux variables (bouton ƒ dans l'inspecteur de la forme) ;
+  - fixations (menu → Bibliothèque et STL → Fixations) : logement d'aimant, d'insert à chaud, de roulement, écrou captif (avec
+    glissière), trou de serrure, pion de centrage et son logement, tenon et mortaise, rail et rainure en queue d'aronde,
+    rainure et coulisse en T, ergot de fin de course, clip à encliquetage, tenon et fente de quart de tour ;
+  - charnières : à axe (articulations imbriquées, trou pour l'axe) et souple (film mince).
+  Tous les jeux sont à saisir par vous (0 par défaut, jamais inventés) ; les cotes de départ sont génériques, à régler d'après
+  la fiche de votre aimant, insert, écrou ou roulement.
+  **Limites connues** : fixations posées sur une face horizontale du dessus ; clip à crochet rectangulaire sans pente d'entrée ;
+  fente de quart de tour approchée par 7 cylindres sécants ; le STL importé reste une référence d'affichage (non combinable).
 - Phase 3 : assemblages, mises en plan 2D, STEP, SVG/DXF. Phase 4 : mode formation.
 
 ## Licences

@@ -1294,6 +1294,126 @@ endsolid c`);
       await settle(p);
     }
 
+    // =====================================================================================
+    section("Fixations, filetage réel, cotes liées aux variables, contraintes sur rectangles");
+    {
+      await click(p, "menu-btn");
+      await click(p, "menu-projects");
+      await click(p, "project-new");
+      await settle(p);
+      // a 30 x 20 x 10 block, then a magnet pocket in its top face
+      await click(p, "tool-shapes");
+      await click(p, "shape-box");
+      await settle(p);
+      await click(p, "edit-ok");
+      await settle(p);
+      const b0 = await mesh(p);
+      await click(p, "menu-btn");
+      await click(p, "menu-library");
+      await click(p, "lib-cat-fixations");
+      await click(p, "lib-magnet");
+      await p.fill(T("lib-param-jeu"), "0.2");
+      await click(p, "lib-add");
+      await settle(p);
+      const b1 = await mesh(p);
+      check("logement d'aimant : Ø6,2 × 3 enlevé au centre du dessus", b0 && b1 && approx(b0.volume - b1.volume, Math.PI * 3.1 * 3.1 * 3, 1e-2), b0 && b1 && b0.volume - b1.volume);
+      check("le jeu saisi est une variable", await p.evaluate(() => (window.__app.doc.variables || []).some((v) => v.name === "aimant1_jeu" && v.expr === "0.2")));
+      await click(p, "menu-btn");
+      await click(p, "menu-library");
+      await click(p, "lib-cat-charnieres");
+      await click(p, "lib-hinge-pin");
+      await click(p, "lib-add");
+      check("charnière sans jeu refusée", (await p.locator(T("lib-error")).innerText()).includes("jeu positif"));
+      await p.fill(T("lib-param-jeu"), "0.4");
+      await click(p, "lib-add");
+      await settle(p);
+      const b2 = await mesh(p);
+      check("charnière à axe ajoutée (volume en hausse, étanche)", b2 && b2.volume > b1.volume + 100 && b2.watertight, b2 && b2.volume);
+
+      // real helical thread: a threaded rod
+      await click(p, "menu-btn");
+      await click(p, "menu-projects");
+      await click(p, "project-new");
+      await settle(p);
+      await click(p, "tool-shapes");
+      await click(p, "shape-screw");
+      await settle(p);
+      await p.waitForFunction(() => !window.__app.computing, null, { timeout: 120000 });
+      const sc = await mesh(p);
+      const minor = 2.5 - 0.61343 * 0.8;
+      check("tige filetée M5 : filet réel, volume entre l'âme et le diamètre nominal", sc && sc.watertight && sc.volume > Math.PI * minor * minor * 20 && sc.volume < Math.PI * 2.5 * 2.5 * 20, sc && sc.volume);
+      await click(p, "edit-ok");
+      await settle(p);
+
+      // sketch dimension bound to a variable
+      await click(p, "menu-btn");
+      await click(p, "menu-projects");
+      await click(p, "project-new");
+      await settle(p);
+      await click(p, "menu-btn");
+      await click(p, "menu-variables");
+      await click(p, "var-add");
+      await p.fill(T("var-name-0"), "largeur");
+      await p.fill(T("var-expr-0"), "30");
+      await click(p, "var-apply");
+      await click(p, "tool-sketch");
+      await click(p, "plane-top");
+      await click(p, "sketch-fit");
+      const cvx = await p.locator(T("sketch-canvas")).boundingBox();
+      await p.mouse.click(cvx.x + cvx.width * 0.35, cvx.y + cvx.height * 0.35);
+      await p.mouse.click(cvx.x + cvx.width * 0.65, cvx.y + cvx.height * 0.6);
+      await p.waitForTimeout(300);
+      await click(p, "fx-w");
+      await p.fill(T("fx-sketch-input"), "largeur * 2");
+      await click(p, "fx-sketch-ok");
+      await p.waitForTimeout(300);
+      check("cote d'esquisse liée : largeur = 60", await p.evaluate(() => { const r = window.__sketch.entities()[0]; return Math.abs(Math.abs(r.p2[0] - r.p1[0]) - 60) < 1e-6; }));
+      await click(p, "sketch-done");
+      await settle(p);
+      await click(p, "edit-cancel");
+      await settle(p);
+      await click(p, "menu-btn");
+      await click(p, "menu-variables");
+      await p.fill(T("var-expr-0"), "45");
+      await click(p, "var-apply");
+      await settle(p);
+      check("changer la variable met l'esquisse à jour (90)", await p.evaluate(() => { const f = window.__app.doc.features.find((x) => x.kind === "sketch"); const r = f.entities[0]; return Math.abs(Math.abs(r.p2[0] - r.p1[0]) - 90) < 1e-6; }));
+
+      // constraints now work on rectangles
+      await click(p, "menu-btn");
+      await click(p, "menu-projects");
+      await click(p, "project-new");
+      await settle(p);
+      await click(p, "tool-sketch");
+      await click(p, "plane-top");
+      await click(p, "sketch-fit");
+      const cvr = await p.locator(T("sketch-canvas")).boundingBox();
+      await p.mouse.click(cvr.x + cvr.width * 0.25, cvr.y + cvr.height * 0.3);
+      await p.mouse.click(cvr.x + cvr.width * 0.45, cvr.y + cvr.height * 0.45);
+      await p.waitForTimeout(300);
+      await click(p, "tool-rect");
+      await p.waitForTimeout(400);
+      await p.mouse.click(cvr.x + cvr.width * 0.6, cvr.y + cvr.height * 0.55);
+      await p.mouse.click(cvr.x + cvr.width * 0.9, cvr.y + cvr.height * 0.8);
+      await p.waitForTimeout(300);
+      await click(p, "tool-select");
+      await click(p, "sketch-constraints");
+      const optsR = await p.locator(`${T("con-a")} option`).allTextContents();
+      const r1 = optsR.findIndex((t) => t.includes("Rectangle 1 · côté 1"));
+      const r2 = optsR.findIndex((t) => t.includes("Rectangle 2 · côté 1"));
+      await p.selectOption(T("con-a"), { index: r1 });
+      await p.selectOption(T("con-b"), { index: r2 });
+      await click(p, "con-equal");
+      const wids = await p.evaluate(() => window.__sketch.entities().filter((e) => e.type === "rect").map((e) => Math.abs(e.p2[0] - e.p1[0])));
+      check("deux rectangles : côtés égaux par contrainte", wids.length === 2 && Math.abs(wids[0] - wids[1]) < 1e-6, JSON.stringify(wids));
+      await p.keyboard.press("Escape");
+      await p.waitForTimeout(300);
+      await click(p, "sketch-done");
+      await settle(p);
+      await click(p, "edit-cancel");
+      await settle(p);
+    }
+
     // ---- robustness: refused operations and broken dependencies
     section("Robustesse : opérations refusées, dépendances cassées");
     await click(p, "menu-btn");

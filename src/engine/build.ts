@@ -1,12 +1,13 @@
 // Builds OpenCascade shapes from features (via Replicad). Runs in the worker and in Node tests.
 import {
-  Plane, draw, drawCircle, drawEllipse, makeCylinder, makeBaseBox, makeSphere, measureVolume,
-  type Drawing, type Edge, type Face, type Shape3D,
+  Plane, draw, drawCircle, drawEllipse, drawPolysides, genericSweep, makeCylinder, makeBaseBox, makeHelix, makeSphere, measureVolume,
+  type Drawing, type Edge, type Face, type Shape3D, type Sketch,
 } from "replicad";
 import type {
   BoolMode, EdgeRef, ExtrudeFeature, FilletFeature, ChamferFeature, HoleFeature, PlaneDef,
   FaceRef, PatternFeature, PrimitiveFeature, ShellFeature, RevolveFeature, SketchFeature, Vec3,
 } from "../model/types";
+import { METRIC_COARSE_PITCH } from "../model/profiles";
 import { analyzeProfile, orderProfile, type Loop } from "../sketch/profile";
 import { same } from "../sketch/geometry";
 
@@ -53,6 +54,56 @@ function need(v: number | undefined, what: string): number {
   return v;
 }
 
+// ---------------------------------------------------------------- threads ----
+
+const TAN30 = Math.tan(Math.PI / 6);
+
+/**
+ * Helical solid along +Z (z = 0 … length): `profile` is the section in the (radius, z) half plane, taken at the start of the
+ * helix. The sweep starts one pitch below 0 and ends one pitch above `length`, then is trimmed flat at both ends.
+ */
+function helicalSolid(profile: [number, number][], helixR: number, pitch: number, length: number): Shape3D {
+  const helix = makeHelix(pitch, length + 2 * pitch, helixR, [0, 0, -pitch]);
+  const pen = draw([profile[0][0], profile[0][1] - pitch]);
+  for (let i = 1; i < profile.length; i++) pen.lineTo([profile[i][0], profile[i][1] - pitch]);
+  const wire = (pen.close().sketchOnPlane("XZ") as Sketch).face().outerWire();
+  let swept: Shape3D;
+  try { swept = genericSweep(wire, helix, { frenet: true }); } finally { helix.delete(); }
+  const rMax = Math.max(...profile.map((p) => p[0])) + 1;
+  const box = makeCylinder(rMax, length, [0, 0, 0], [0, 0, 1]);
+  try { return swept.intersect(box); } finally { swept.delete(); box.delete(); }
+}
+
+/** ISO 262/724 basic profile (60° thread): external thread minor radius = R − 0.61343·P. */
+export const externalMinorRadius = (R: number, pitch: number) => R - 0.61343 * pitch;
+
+/** Threaded rod along +Z: core at the minor diameter plus the helical ridge. */
+export function buildScrew(R: number, pitch: number, length: number): Shape3D {
+  const h = R - externalMinorRadius(R, pitch);
+  const r0 = R - h;
+  const d = 0.6 * h; // the ridge sinks into the core: a shallow overlap makes the boolean fuse fail silently
+  const hw = (depth: number) => Math.min(pitch / 16 + depth * TAN30, 0.46 * pitch); // half width: crest flat P/8, flanks 30° from the radial direction
+  const r1 = r0 + 0.25 * h; // the flank stops short of the core surface: a vertex lying exactly on it breaks the boolean
+  const wb = hw(h - 0.25 * h);
+  const ridge = helicalSolid([[r0 - d, -wb], [r1, -wb], [R, -pitch / 16], [R, pitch / 16], [r1, wb], [r0 - d, wb]], r0 - d, pitch, length);
+  const core = makeCylinder(r0, length, [0, 0, 0], [0, 0, 1]);
+  try { return core.fuse(ridge); } finally { core.delete(); ridge.delete(); }
+}
+
+/** Cutting tool of a helical tapped hole along +Z: the bore (radius r) plus the thread groove out to the nominal radius R. */
+export function buildTapTool(r: number, R: number, pitch: number, depth: number): Shape3D {
+  const hd = R - r;
+  if (hd <= 0.01) throw new FeatureError("Le diamètre du trou est trop proche du diamètre nominal pour tailler un filet.");
+  const d = Math.max(0.75 * hd, 0.2 * pitch); // the groove reaches well inside the bore, or the fuse silently drops it
+  const wRoot = pitch / 8; // half width of the root flat of an internal thread (P/4 flat)
+  const w = (dep: number) => Math.min(wRoot + dep * TAN30, 0.46 * pitch); // two neighbouring turns must never touch
+  const r1 = r + 0.25 * hd; // see buildScrew: no vertex exactly on the bore surface
+  const wb = w(R - r1);
+  const groove = helicalSolid([[r - d, -wb], [r1, -wb], [R, -wRoot], [R, wRoot], [r1, wb], [r - d, wb]], r - d, pitch, depth);
+  const bore = makeCylinder(r, depth, [0, 0, 0], [0, 0, 1]);
+  try { return bore.fuse(groove); } finally { bore.delete(); groove.delete(); }
+}
+
 export function buildPrimitive(f: PrimitiveFeature): Shape3D {
   const [x, y, z] = f.pos;
   const dir: Vec3 = f.axis === "x" ? [1, 0, 0] : f.axis === "y" ? [0, 1, 0] : [0, 0, 1];
@@ -68,6 +119,22 @@ export function buildPrimitive(f: PrimitiveFeature): Shape3D {
       const r2 = f.p.r2 ?? 0;
       if (r1 < 0 || r2 < 0 || r1 + r2 <= 1e-9) throw new FeatureError("Un des deux rayons du cône doit être supérieur à zéro.");
       return orient(frustum(r1, r2, need(f.p.h, "La hauteur")), dir, [x, y, z]);
+    }
+    case "prism": {
+      const n = Math.round(f.p.n ?? 6);
+      if (n < 3 || n > 64) throw new FeatureError("Un prisme a entre 3 et 64 côtés.");
+      const solid = drawPolysides(need(f.p.r, "Le rayon"), n).sketchOnPlane("XY").extrude(need(f.p.h, "La hauteur")) as Shape3D;
+      return orient(solid, dir, [x, y, z]);
+    }
+    case "trapezoid": {
+      const w = need(f.p.w, "La largeur du bas"), w2 = need(f.p.w2, "La largeur du haut"), d = need(f.p.d, "La longueur"), h = need(f.p.h, "La hauteur");
+      const solid = draw([-w / 2, 0]).lineTo([w / 2, 0]).lineTo([w2 / 2, h]).lineTo([-w2 / 2, h]).close().sketchOnPlane("XZ").extrude(d) as Shape3D;
+      return solid.translate(x, y + d / 2, z); // the XZ plane extrudes towards -Y: re-centre on Y
+    }
+    case "screw": {
+      const R = need(f.p.r, "Le rayon"), pitch = need(f.p.pitch, "Le pas");
+      if (pitch > R) throw new FeatureError("Le pas est trop grand pour ce diamètre.");
+      return orient(buildScrew(R, pitch, need(f.p.h, "La longueur")), dir, [x, y, z]);
     }
   }
 }
@@ -148,7 +215,13 @@ export function buildHole(f: HoleFeature, bigLen: number): Shape3D {
   const margin = 1; // the tool starts 1 mm outside the face to avoid coplanar faces
   const start: Vec3 = [f.point[0] + out[0] * margin, f.point[1] + out[1] * margin, f.point[2] + out[2] * margin];
   const depth = f.depth === null ? bigLen : need(f.depth, "La profondeur");
-  let tool: Shape3D = makeCylinder(dia / 2, depth + margin, start, into);
+  let tool: Shape3D;
+  if (f.thread?.helical && f.thread.kind === "tap") {
+    const pitch = METRIC_COARSE_PITCH[f.thread.size];
+    if (pitch === undefined) throw new FeatureError("Taille de vis inconnue pour le filetage.");
+    if (f.depth === null) throw new FeatureError("Un filetage hélicoïdal demande une profondeur (pas « à travers »).");
+    tool = orient(buildTapTool(dia / 2, Number(f.thread.size.slice(1)) / 2, pitch, depth + margin), into, start);
+  } else tool = makeCylinder(dia / 2, depth + margin, start, into);
   if (f.type === "cbore") {
     const cd = Math.max(f.cbDia, dia + 0.1);
     const ch = need(f.cbDepth, "La profondeur du lamage");

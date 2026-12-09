@@ -2,7 +2,9 @@
 // editable dimensions, drag handles, 2D fillets, undo/redo. Touch, stylus and mouse.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { cancelSketch, finishSketch, sketchOfSession, state, toast, useApp } from "../app";
-import { pruneConstraints, segmentCount, solveConstraints } from "../sketch/solver";
+import { evaluate } from "../model/expr";
+import { sketchBindKey, variableValues } from "../model/doc";
+import { pruneConstraints, refPoint, refSegMid, segmentCount, solveConstraints } from "../sketch/solver";
 import type { Constraint, ConstraintRef } from "../model/types";
 import type { SketchEntity, Vec2 } from "../model/types";
 import {
@@ -51,6 +53,12 @@ export function SketchEditor() {
   const [cons, setConsRaw] = useState<Constraint[]>(init.constraints);
   const consRef = useRef(cons);
   const initialCons = useRef<Constraint[]>(init.constraints);
+  // dimensions driven by named variables: key `e:<entityId>:<field>` -> expression
+  const [binds, setBindsRaw] = useState<Record<string, string>>(init.bind);
+  const bindsRef = useRef(binds);
+  const initialBinds = useRef(init.bind);
+  const setBinds = (b: Record<string, string>) => { bindsRef.current = b; setBindsRaw(b); };
+  const [fxPrompt, setFxPrompt] = useState<{ field: Field; entityId: string } | null>(null);
   const past = useRef<Snap[]>([]);
   const future = useRef<Snap[]>([]);
   const [consSheet, setConsSheet] = useState(false);
@@ -166,7 +174,7 @@ export function SketchEditor() {
     past.current.push(snapshot());
     applyState(n.e, n.c);
   };
-  const dirty = () => JSON.stringify(entitiesRef.current) !== JSON.stringify(initialEntities.current) || JSON.stringify(consRef.current) !== JSON.stringify(initialCons.current);
+  const dirty = () => JSON.stringify(entitiesRef.current) !== JSON.stringify(initialEntities.current) || JSON.stringify(consRef.current) !== JSON.stringify(initialCons.current) || JSON.stringify(bindsRef.current) !== JSON.stringify(initialBinds.current);
 
   const setTool = (t: Tool) => {
     draft.current.pts = [];
@@ -347,17 +355,10 @@ export function SketchEditor() {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       const byId = new Map(ents.map((e) => [e.id, e]));
-      const mid = (r: ConstraintRef): Vec2 | null => {
-        const e = byId.get(r.e);
-        if (!e) return null;
-        if (e.type === "circle") return [e.c[0] + e.r, e.c[1]];
-        if (e.type !== "poly") return null;
-        const a = e.pts[r.i], b = e.pts[(r.i + 1) % e.pts.length];
-        return a && b ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] : null;
-      };
+      const mid = (r: ConstraintRef): Vec2 | null => { const e = byId.get(r.e); return e ? refSegMid(e, r) : null; };
       const glyph = (t: string) => ({ horizontal: "H", vertical: "V", parallel: "∥", perpendicular: "⊥", equal: "=", equalRadius: "=", tangent: "T", coincident: "●" } as Record<string, string>)[t];
       for (const c of consRef.current) {
-        const m = c.type === "coincident" ? (() => { const e = byId.get(c.a.e); return e && e.type === "poly" ? e.pts[c.a.i] : e && e.type === "circle" ? e.c : null; })() : mid(c.a);
+        const m = c.type === "coincident" ? (() => { const e = byId.get(c.a.e); return e ? refPoint(e, c.a) : null; })() : mid(c.a);
         if (!m) continue;
         const [sx, sy] = toScreen(m);
         ctx.fillStyle = "rgba(20,30,50,0.85)";
@@ -750,7 +751,7 @@ export function SketchEditor() {
 
   const done = () => {
     if (draft.current.pts.length >= 2 && toolRef.current === "line") endLine(false);
-    finishSketch(entitiesRef.current, consRef.current);
+    finishSketch(entitiesRef.current, consRef.current, bindsRef.current);
   };
   const cancel = () => {
     if (dirty()) setConfirmCancel(true);
@@ -761,9 +762,11 @@ export function SketchEditor() {
   const toolInfo = TOOLS.find((x) => x.id === tool)!;
   const analysis = useMemo(() => analyzeProfile(entities), [entities]);
 
-  const applyField = (field: Field, v: number, entityId: string) => {
+  const applyField = (field: Field, v: number, entityId: string, keepBind = false) => {
     const ent = entitiesRef.current.find((e) => e.id === entityId);
     if (!ent) return;
+    const bk = sketchBindKey(entityId, field.key);
+    if (!keepBind && bindsRef.current[bk]) { const { [bk]: _drop, ...rest } = bindsRef.current; setBinds(rest); } // typing a value frees the variable
     const fresh = entityFields(ent).find((f) => f.key === field.key);
     if (!fresh) return;
     const min = fresh.min ?? 0;
@@ -848,7 +851,8 @@ export function SketchEditor() {
                 <h3>{ENTITY_LABEL[selected.type]}</h3>
                 <div class="fields">
                   {entityFields(selected).map((f) => (
-                    <NumRow key={`${selected.id}-${f.key}`} field={f} onCommit={(v) => applyField(f, v, selected.id)} />
+                    <NumRow key={`${selected.id}-${f.key}`} field={f} onCommit={(v) => applyField(f, v, selected.id)}
+                      bound={binds[sketchBindKey(selected.id, f.key)]} onFx={() => setFxPrompt({ field: f, entityId: selected.id })} />
                   ))}
                 </div>
                 {selected.type === "poly" && cornerCandidates(selected).length > 0 && <div class="hint">Pour arrondir un coin : outil « Congé 2D ».</div>}
@@ -862,6 +866,23 @@ export function SketchEditor() {
         <Sheet title={prompt.field.label} onClose={() => setPrompt(null)} testId="dim-prompt">
           <PromptForm field={prompt.field} onSubmit={(v) => { applyField(prompt.field, v, prompt.entityId); setPrompt(null); }} />
         </Sheet>
+      )}
+      {fxPrompt && (
+        <FxPrompt field={fxPrompt.field} current={binds[sketchBindKey(fxPrompt.entityId, fxPrompt.field.key)] ?? ""} onClose={() => setFxPrompt(null)}
+          onApply={(expr) => {
+            const k = sketchBindKey(fxPrompt.entityId, fxPrompt.field.key);
+            if (expr === null) { const { [k]: _d, ...rest } = bindsRef.current; setBinds(rest); setFxPrompt(null); return null; }
+            const { values } = variableValues(state.doc);
+            let v: number;
+            try { v = evaluate(expr, values); } catch (err) { return (err as Error).message; }
+            if (!Number.isFinite(v)) return "Le résultat n'est pas un nombre.";
+            if (fxPrompt.field.unit === "mm" && fxPrompt.field.min === undefined && v <= 0) return "La valeur doit être positive.";
+            pushHistory();
+            setBinds({ ...bindsRef.current, [k]: expr });
+            applyField(fxPrompt.field, v, fxPrompt.entityId, true);
+            setFxPrompt(null);
+            return null;
+          }} />
       )}
       {consSheet && (
         <ConstraintsSheet entities={entities} constraints={cons} selectedId={selectedId} onClose={() => setConsSheet(false)}
@@ -947,7 +968,24 @@ function pill(ctx: CanvasRenderingContext2D, text: string, x: number, y: number,
 
 // ---------------------------------------------------------------------- small forms --
 
-function NumRow({ field, onCommit }: { field: Field; onCommit: (v: number) => void }) {
+function FxPrompt({ field, current, onApply, onClose }: { field: Field; current: string; onApply: (expr: string | null) => string | null; onClose: () => void }) {
+  const [text, setText] = useState(current);
+  const [err, setErr] = useState("");
+  const names = (state.doc.variables ?? []).map((v) => v.name).join(", ");
+  return (
+    <Sheet title={`${field.label} : formule`} onClose={onClose} testId="fx-sketch-prompt">
+      <p class="hint">{names ? `Variables : ${names}.` : "Aucune variable : créez-en dans le menu Variables."} Exemple : largeur / 2 + 3</p>
+      <form class="prompt" onSubmit={(e) => { e.preventDefault(); setErr(onApply(text.trim()) ?? ""); }}>
+        <input type="text" value={text} data-testid="fx-sketch-input" onInput={(e) => { setText((e.target as HTMLInputElement).value); setErr(""); }} />
+        <Btn primary type="submit" testId="fx-sketch-ok"><ICheck size={18} />OK</Btn>
+      </form>
+      {err && <p class="error" data-testid="fx-sketch-error">{err}</p>}
+      {current && <Btn onClick={() => onApply(null)} testId="fx-sketch-free">Libérer la cote</Btn>}
+    </Sheet>
+  );
+}
+
+function NumRow({ field, onCommit, bound, onFx }: { field: Field; onCommit: (v: number) => void; bound?: string; onFx?: () => void }) {
   const dec = field.int ? 0 : 2;
   const show = (v: number) => String(round(v, dec)).replace(".", ",");
   const [text, setText] = useState(show(field.value));
@@ -963,12 +1001,13 @@ function NumRow({ field, onCommit }: { field: Field; onCommit: (v: number) => vo
     <label class="numrow">
       <span>{field.label}</span>
       <span class="param-num">
-        <input type="text" inputMode="decimal" value={text} data-testid={`field-${field.key}`} aria-label={field.label}
+        <input type="text" inputMode="decimal" value={text} data-testid={`field-${field.key}`} aria-label={field.label} disabled={bound !== undefined}
           onFocus={(e) => { editing.current = true; (e.target as HTMLInputElement).select(); }}
           onInput={(e) => setText((e.target as HTMLInputElement).value)}
           onBlur={commit}
           onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
         {field.unit && <span class="unit">{field.unit}</span>}
+        {onFx && <button type="button" class={`fx-btn${bound !== undefined ? " on" : ""}`} onClick={onFx} title={bound !== undefined ? `= ${bound}` : "Piloter par une variable"} data-testid={`fx-${field.key}`} aria-label="Formule">ƒ</button>}
       </span>
     </label>
   );

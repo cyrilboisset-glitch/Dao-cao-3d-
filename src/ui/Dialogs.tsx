@@ -5,7 +5,7 @@ import {
   set, setFilament, addLibraryPart, importReference, clearReference, setVariables, variableUses, startPrimitive, state, toast, useApp, type ViewName, refreshProjects,
 } from "../app";
 import { PLANES } from "../model/doc";
-import { LIBRARY } from "../model/library";
+import { LIBRARY, categoryOf, type PartCategory } from "../model/library";
 import { evaluate } from "../model/expr";
 import type { Variable } from "../model/types";
 import { DEFAULT_FILAMENTS, PRINTERS, type FilamentProfile } from "../model/profiles";
@@ -45,6 +45,9 @@ function ShapesSheet() {
         <button class="tile" onClick={() => pick("cylinder")} data-testid="shape-cylinder"><ICylinder size={34} />Cylindre</button>
         <button class="tile" onClick={() => pick("sphere")} data-testid="shape-sphere"><ISphere size={34} />Sphère</button>
         <button class="tile" onClick={() => pick("cone")} data-testid="shape-cone"><ICone size={34} />Cône</button>
+        <button class="tile" onClick={() => pick("prism")} data-testid="shape-prism"><ICube size={34} />Prisme (hexagone…)</button>
+        <button class="tile" onClick={() => pick("trapezoid")} data-testid="shape-trapezoid"><ICube size={34} />Trapèze / queue d'aronde</button>
+        <button class="tile" onClick={() => pick("screw")} data-testid="shape-screw"><ICylinder size={34} />Tige filetée</button>
       </div>
       <p class="hint">Les dimensions se règlent ensuite avec des curseurs ou en tapant la valeur.</p>
     </Sheet>
@@ -379,12 +382,16 @@ function HelpDialog() {
 
 function LibraryDialog() {
   const app = useApp();
+  const [cat, setCat] = useState<PartCategory>("pieces");
   const [sel, setSel] = useState(LIBRARY[0].id);
   const part = LIBRARY.find((p) => p.id === sel)!;
+  const bb = app.result?.mesh?.bbox;
+  // fixings default to the middle of the top of the current part
+  const placeDefault = (k: string) => (!bb ? 0 : k === "X" ? Math.round((bb.min[0] + bb.max[0]) / 2) : k === "Y" ? Math.round((bb.min[1] + bb.max[1]) / 2) : k === "Z" ? Math.round(bb.max[2] * 100) / 100 : 0);
   const [vals, setVals] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
-  const val = (k: string, d: number) => vals[k] ?? String(d);
+  const val = (k: string, d: number) => vals[k] ?? String(["X", "Y", "Z"].includes(k) ? placeDefault(k) : d);
   const add = () => {
     const v: Record<string, number> = {};
     for (const p of part.params) v[p.key] = Number(val(p.key, p.value).replace(",", "."));
@@ -403,11 +410,17 @@ function LibraryDialog() {
   const r = (n: number) => String(Math.round(n * 10) / 10).replace(".", ",");
   return (
     <Sheet title="Bibliothèque et STL" onClose={close} wide testId="library-dialog">
-      <h4>Pièces paramétriques</h4>
-      <div class="chip-group">
-        {LIBRARY.map((p) => <button key={p.id} class={`chip${p.id === sel ? " on" : ""}`} onClick={() => { setSel(p.id); setVals({}); setError(""); }} data-testid={`lib-${p.id}`}>{p.label}</button>)}
+      <h4>Pièces, fixations et charnières paramétriques</h4>
+      <div class="chip-group" data-testid="lib-cats">
+        {([["pieces", "Pièces"], ["fixations", "Fixations"], ["charnieres", "Charnières"]] as const).map(([c, label]) => (
+          <button key={c} class={`chip${c === cat ? " on" : ""}`} data-testid={`lib-cat-${c}`}
+            onClick={() => { setCat(c); setSel(categoryOf(c)[0].id); setVals({}); setError(""); }}>{label}</button>
+        ))}
       </div>
-      <p class="hint">{part.note} Les cotes deviennent des variables, modifiables ensuite dans le menu Variables.</p>
+      <div class="chip-group">
+        {categoryOf(cat).map((p) => <button key={p.id} class={`chip${p.id === sel ? " on" : ""}`} onClick={() => { setSel(p.id); setVals({}); setError(""); }} data-testid={`lib-${p.id}`}>{p.label}</button>)}
+      </div>
+      <p class="hint">{part.note} Les cotes, les jeux et la position deviennent des variables, modifiables ensuite dans le menu Variables. Aucun jeu n'est inventé : saisissez celui que vous avez mesuré.</p>
       {part.params.map((p) => (
         <label class="row" key={p.key}>
           <span class="grow">{p.label} (mm)</span>

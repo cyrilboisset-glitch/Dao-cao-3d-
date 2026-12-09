@@ -8,18 +8,20 @@ import { ITrash } from "./icons";
 
 interface El { key: string; label: string; kind: "seg" | "pt" | "circ"; ref: ConstraintRef }
 
+const SHAPE_NAME: Record<string, string> = { poly: "Ligne", rect: "Rectangle", circle: "Cercle", ellipse: "Ellipse", arc: "Arc", polygon: "Polygone" };
+
 export function elementsOf(entities: SketchEntity[]): El[] {
   const out: El[] = [];
-  let ln = 0, cn = 0;
+  const count: Record<string, number> = {};
   for (const e of entities) {
-    if (e.type === "poly") {
-      ln++;
-      for (let i = 0; i < segmentCount(e); i++) out.push({ key: `s:${e.id}:${i}`, label: `Ligne ${ln} · segment ${i + 1}`, kind: "seg", ref: { e: e.id, i } });
-      e.pts.forEach((_, i) => out.push({ key: `p:${e.id}:${i}`, label: `Ligne ${ln} · point ${i + 1}`, kind: "pt", ref: { e: e.id, i } }));
-    } else if (e.type === "circle") {
-      cn++;
-      out.push({ key: `c:${e.id}`, label: `Cercle ${cn}`, kind: "circ", ref: { e: e.id, i: -1 } });
-    }
+    count[e.type] = (count[e.type] ?? 0) + 1;
+    const nm = `${SHAPE_NAME[e.type]} ${count[e.type]}`;
+    const nSeg = segmentCount(e);
+    for (let i = 0; i < nSeg; i++) out.push({ key: `s:${e.id}:${i}`, label: `${nm} · ${e.type === "arc" ? "corde" : `${e.type === "poly" ? "segment" : "côté"} ${i + 1}`}`, kind: "seg", ref: { e: e.id, i } });
+    const nPt = e.type === "poly" ? e.pts.length : e.type === "rect" ? 4 : e.type === "arc" ? 3 : e.type === "polygon" ? e.n : 0;
+    for (let i = 0; i < nPt; i++) out.push({ key: `p:${e.id}:${i}`, label: `${nm} · point ${i + 1}`, kind: "pt", ref: { e: e.id, i } });
+    if (e.type === "circle" || e.type === "arc") out.push({ key: `c:${e.id}`, label: `${nm}${e.type === "arc" ? " · cercle" : ""}`, kind: "circ", ref: { e: e.id, i: -1 } });
+    else if (e.type === "ellipse" || e.type === "polygon") out.push({ key: `c:${e.id}`, label: `${nm} · centre`, kind: "pt", ref: { e: e.id, i: -1 } });
   }
   return out;
 }
@@ -30,7 +32,7 @@ const NAME: Record<Constraint["type"], string> = {
 };
 
 export function describeConstraint(c: Constraint, els: El[]): string {
-  const find = (r: ConstraintRef) => els.find((x) => x.ref.e === r.e && (x.kind === "circ" ? r.i === -1 : x.ref.i === r.i && (c.type === "coincident" ? x.kind === "pt" : x.kind === "seg")))?.label ?? "?";
+  const find = (r: ConstraintRef) => els.find((x) => x.ref.e === r.e && (x.kind === "circ" ? r.i === -1 : x.ref.i === r.i && (c.type === "coincident" ? (x.kind as string) !== "seg" : x.kind === "seg")))?.label ?? "?";
   return "b" in c ? `${NAME[c.type]} : ${find(c.a)} / ${find(c.b)}` : `${NAME[c.type]} : ${find(c.a)}`;
 }
 
@@ -62,7 +64,7 @@ export function ConstraintsSheet(p: {
   return (
     <Sheet title="Contraintes" onClose={p.onClose} wide testId="constraints-sheet">
       <p class="hint">Choisissez un ou deux éléments, puis la relation à imposer. La forme se corrige en bougeant le moins possible.</p>
-      {els.length === 0 && <p class="hint">Dessinez d'abord des lignes ou des cercles. (Les rectangles sont déjà droits ; ellipses, arcs et polygones n'ont pas de contraintes pour l'instant.)</p>}
+      {els.length === 0 && <p class="hint">Dessinez d'abord une forme.</p>}
       <div class="con-pick">
         <label>Élément A
           <select value={a} onChange={(e) => setA((e.target as HTMLSelectElement).value)} data-testid="con-a">

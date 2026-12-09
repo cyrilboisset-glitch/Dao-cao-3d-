@@ -55,7 +55,7 @@ export type SketchEntityType = SketchEntity["type"];
 // -------------------------------------------------------------- features ----
 
 export type BoolMode = "union" | "cut" | "intersect";
-export type PrimitiveShape = "box" | "cylinder" | "sphere" | "cone";
+export type PrimitiveShape = "box" | "cylinder" | "sphere" | "cone" | "prism" | "trapezoid" | "screw";
 export type Axis = "x" | "y" | "z";
 
 /** Geometric signature of an edge (stable across edits, unlike an index). */
@@ -77,8 +77,11 @@ interface FeatureBase {
 export interface PrimitiveFeature extends FeatureBase {
   kind: "primitive";
   shape: PrimitiveShape;
-  /** box: w (X), d (Y), h (Z) · cylinder: r, h · sphere: r · cone: r (base), r2 (top), h. */
-  p: { w?: number; d?: number; h?: number; r?: number; r2?: number };
+  /** box: w (X), d (Y), h (Z) · cylinder: r, h · sphere: r · cone: r (base), r2 (top), h ·
+   *  prism: regular polygon of n sides and circumradius r, height h (hexagon n = 6) ·
+   *  trapezoid: section w (bottom) × w2 (top) × h (Z), extruded over d (Y) ·
+   *  screw: threaded rod, r = major radius, h = length, pitch = thread pitch. */
+  p: { w?: number; w2?: number; d?: number; h?: number; r?: number; r2?: number; n?: number; pitch?: number };
   /** Box/cylinder/cone: centre of the base. Sphere: centre. */
   pos: Vec3;
   /** Axis of cylinders and cones. */
@@ -131,7 +134,7 @@ export interface HoleFeature extends FeatureBase {
   cbDia: number;
   cbDepth: number;
   /** Set when the diameter came from a metric screw preset (label only: the diameter itself is stored in `dia`). */
-  thread?: { size: string; kind: "pass" | "tap" };
+  thread?: { size: string; kind: "pass" | "tap"; /** Real helical thread cut in the hole (needs a depth). */ helical?: boolean };
 }
 
 export interface FilletFeature extends FeatureBase {

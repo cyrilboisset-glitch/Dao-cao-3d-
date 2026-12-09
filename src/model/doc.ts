@@ -4,7 +4,7 @@ import type { PatternFeature, Variable,
   RevolveFeature, SketchFeature, Vec3,
 } from "./types";
 import { DEFAULT_FILAMENT_ID, DEFAULT_PRINTER_ID } from "./profiles";
-import { newId } from "../sketch/entities";
+import { entityFields, newId } from "../sketch/entities";
 import { evaluate, isIdentifier, RESERVED, type VarMap } from "./expr";
 
 export const PROJECT_FORMAT = "dao-cao-3d-project";
@@ -84,6 +84,9 @@ export function defaultPrimitive(shape: PrimitiveShape, hasSolid: boolean): Prim
     case "cylinder": return { ...base, p: { r: 10, h: 20 } };
     case "sphere": return { ...base, p: { r: 12 } };
     case "cone": return { ...base, p: { r: 12, r2: 0, h: 20 } };
+    case "prism": return { ...base, p: { r: 6, n: 6, h: 10 } };
+    case "trapezoid": return { ...base, p: { w: 12, w2: 20, d: 30, h: 8 } };
+    case "screw": return { ...base, p: { r: 2.5, h: 20, pitch: 0.8 } };
   }
 }
 
@@ -114,7 +117,7 @@ export function defaultHole(point: Vec3, normal: Vec3): HoleFeature {
 
 // -------------------------------------------------------------- labels ------
 
-export const SHAPE_LABEL: Record<PrimitiveShape, string> = { box: "Cube", cylinder: "Cylindre", sphere: "Sphère", cone: "Cône" };
+export const SHAPE_LABEL: Record<PrimitiveShape, string> = { box: "Cube", cylinder: "Cylindre", sphere: "Sphère", cone: "Cône", prism: "Prisme", trapezoid: "Trapèze (queue d'aronde)", screw: "Tige filetée" };
 export const MODE_LABEL = { union: "Ajouter", cut: "Enlever", intersect: "Intersection" } as const;
 
 export function featureLabel(f: Feature, doc?: DocumentModel): string {
@@ -205,7 +208,7 @@ export function parseProject(text: string): DocumentModel {
     },
     features: d.features.map((f) => {
       if (f.bind === undefined) return f;
-      const bind = typeof f.bind === "object" && f.bind ? Object.fromEntries(Object.entries(f.bind).filter(([k, v]) => k in PARAMS && typeof v === "string")) : {};
+      const bind = typeof f.bind === "object" && f.bind ? Object.fromEntries(Object.entries(f.bind).filter(([k, v]) => isParamKey(k) && typeof v === "string")) : {};
       return { ...f, bind };
     }),
     variables: cleanVariables(d.variables),
@@ -235,22 +238,45 @@ export const PARAMS: Record<string, { get: (f: Feature) => number | undefined; s
   d: { get: (f) => (f.kind === "chamfer" ? f.d : undefined), set: (f, v) => (f.kind === "chamfer" ? { ...f, d: v } : f) },
 };
 PARAMS.t = { get: (f) => (f.kind === "shell" ? f.t : undefined), set: (f, v) => (f.kind === "shell" ? { ...f, t: v } : f) };
-for (const k of ["w", "d", "h"] as const) {
+for (const k of ["w", "w2", "d", "h", "pitch"] as const) {
   PARAMS[`p.${k}`] = {
     get: (f) => (f.kind === "primitive" ? f.p[k] : undefined),
     set: (f, v) => (f.kind === "primitive" ? { ...f, p: { ...f.p, [k]: v } } : f),
   };
 }
-PARAMS["pos.z"] = {
-  get: (f) => (f.kind === "primitive" ? f.pos[2] : undefined),
-  set: (f, v) => (f.kind === "primitive" ? { ...f, pos: [f.pos[0], f.pos[1], v] } : f),
-};
+for (const [k, i] of [["x", 0], ["y", 1], ["z", 2]] as const) {
+  PARAMS[`pos.${k}`] = {
+    get: (f) => (f.kind === "primitive" ? f.pos[i] : undefined),
+    set: (f, v) => (f.kind === "primitive" ? { ...f, pos: f.pos.map((c, j) => (j === i ? v : c)) as Vec3 } : f),
+  };
+}
 // Cylinder, sphere and cone show a diameter but store a radius.
 for (const k of ["r", "r2"] as const) {
   PARAMS[`p.${k}`] = {
     get: (f) => (f.kind === "primitive" && f.p[k] !== undefined ? f.p[k]! * 2 : undefined),
     set: (f, v) => (f.kind === "primitive" ? { ...f, p: { ...f.p, [k]: v / 2 } } : f),
   };
+}
+
+/** Sketch dimensions are bound with keys `e:<entityId>:<fieldKey>` (the fields of entityFields: w, h, d, r, x, y, l0 …). */
+export const sketchBindKey = (entityId: string, field: string) => `e:${entityId}:${field}`;
+export const isParamKey = (k: string) => k in PARAMS || /^e:[^:]+:[^:]+$/.test(k);
+
+/** Applies one evaluated value to a bound parameter. Returns the new feature (or the same one when nothing changes). */
+function applyOne(f: Feature, key: string, v: number): Feature {
+  if (key.startsWith("e:")) {
+    if (f.kind !== "sketch") return f;
+    const [, id, field] = key.split(":");
+    const e = f.entities.find((x) => x.id === id);
+    const fld = e && entityFields(e).find((x) => x.key === field);
+    if (!e || !fld || !Number.isFinite(v) || Math.abs(fld.value - v) <= 1e-9) return f;
+    if (fld.unit === "mm" && v <= 0 && (fld.min ?? 0) === 0 && fld.key !== "r") return f;
+    return { ...f, entities: f.entities.map((x) => (x.id === id ? fld.set(v) : x)) };
+  }
+  const p = PARAMS[key];
+  if (!p || p.get(f) === undefined) return f;
+  if (!(v > 0 || key === "angle" || key.startsWith("pos."))) return f;
+  return Math.abs((p.get(f) ?? 0) - v) > 1e-12 ? p.set(f, v) : f;
 }
 
 /** Evaluates all variables. Returns the values and one error message per broken variable. */
@@ -271,11 +297,10 @@ export function applyBindings(doc: DocumentModel): DocumentModel {
     if (!f.bind) return f;
     let out = f;
     for (const [key, expr] of Object.entries(f.bind)) {
-      const p = PARAMS[key];
-      if (!p || p.get(out) === undefined) continue;
       let v: number;
       try { v = evaluate(expr, values); } catch { continue; }
-      if (v > 0 || key === "angle") { if (Math.abs((p.get(out) ?? 0) - v) > 1e-12) { out = p.set(out, v); changed = true; } }
+      const next = applyOne(out, key, v);
+      if (next !== out) { out = next; changed = true; }
     }
     return out;
   });

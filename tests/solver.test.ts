@@ -100,3 +100,52 @@ describe("solver", () => {
     expect(pruneConstraints([e], c).map((x) => x.id)).toEqual(["1"]);
   });
 });
+
+describe("solver on every shape", () => {
+  const rect = (id: string, p1: [number, number], p2: [number, number]): SketchEntity => ({ id, type: "rect", p1, p2, r: 0 });
+  const get = <T extends SketchEntity["type"]>(e: SketchEntity) => e as Extract<SketchEntity, { type: T }>;
+
+  it("two rectangles: equal sides and a shared corner", () => {
+    const a = rect("a", [0, 0], [10, 6]);
+    const b = rect("b", [20, 20], [27, 22]);
+    const r = solveConstraints([a, b], [
+      { id: "k1", type: "equal", a: { e: "a", i: 0 }, b: { e: "b", i: 0 } },
+      { id: "k2", type: "coincident", a: { e: "a", i: 2 }, b: { e: "b", i: 0 } },
+    ]);
+    expect(r.ok).toBe(true);
+    const A = get<"rect">(r.entities[0]), B = get<"rect">(r.entities[1]);
+    expect(near(Math.abs(A.p2[0] - A.p1[0]), Math.abs(B.p2[0] - B.p1[0]))).toBe(true);
+    expect(near(A.p2[0], B.p1[0]) && near(A.p2[1], B.p1[1])).toBe(true);
+  });
+
+  it("regular polygon: a side made horizontal rotates it", () => {
+    const e: SketchEntity = { id: "g", type: "polygon", c: [0, 0], r: 10, n: 6, rot: 0.3 };
+    const r = solveConstraints([e], [{ id: "k", type: "horizontal", a: { e: "g", i: 0 } }]);
+    expect(r.ok).toBe(true);
+    const g = get<"polygon">(r.entities[0]);
+    const y = (k: number) => g.c[1] + g.r * Math.sin(g.rot + (2 * Math.PI * k) / 6);
+    expect(near(y(0), y(1), 1e-6)).toBe(true);
+    expect(near(g.r, 10, 1e-3)).toBe(true);
+  });
+
+  it("arc and circle: equal radius", () => {
+    const arc: SketchEntity = { id: "a", type: "arc", p1: [10, 0], pm: [0, 10], p2: [-10, 0] };
+    const r = solveConstraints([arc, circ("c", [30, 0], 6)], [{ id: "k", type: "equalRadius", a: { e: "a", i: -1 }, b: { e: "c", i: -1 } }]);
+    expect(r.ok).toBe(true);
+    const A = get<"arc">(r.entities[0]);
+    const d = (p: [number, number], q: [number, number]) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+    // circumradius R = abc / (4 * area)
+    const a = d(A.p1, A.pm), b = d(A.pm, A.p2), c = d(A.p1, A.p2);
+    const area = Math.abs((A.pm[0] - A.p1[0]) * (A.p2[1] - A.p1[1]) - (A.p2[0] - A.p1[0]) * (A.pm[1] - A.p1[1])) / 2;
+    expect(near((a * b * c) / (4 * area), get<"circle">(r.entities[1]).r, 1e-5)).toBe(true);
+  });
+
+  it("ellipse centre can be made coincident with a rectangle corner", () => {
+    const el: SketchEntity = { id: "e", type: "ellipse", c: [5, 5], rx: 4, ry: 2 };
+    const rc = rect("r", [0, 0], [10, 10]);
+    const r = solveConstraints([el, rc], [{ id: "k", type: "coincident", a: { e: "e", i: -1 }, b: { e: "r", i: 2 } }]);
+    expect(r.ok).toBe(true);
+    const E = get<"ellipse">(r.entities[0]), R = get<"rect">(r.entities[1]);
+    expect(near(E.c[0], R.p2[0]) && near(E.c[1], R.p2[1])).toBe(true);
+  });
+});

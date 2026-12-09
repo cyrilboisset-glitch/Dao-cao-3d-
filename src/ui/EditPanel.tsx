@@ -98,8 +98,13 @@ function PrimitiveForm({ f, upd, modeOptions }: { f: PrimitiveFeature; upd: Upd;
       {f.shape === "box" && <>{dim("w", "Largeur (X)", 100)}{dim("d", "Profondeur (Y)", 100)}{dim("h", "Hauteur (Z)", 100)}</>}
       {f.shape === "cylinder" && <>{dim("r", "Diamètre", 80, { scale: 2 })}{dim("h", "Hauteur", 100)}</>}
       {f.shape === "sphere" && dim("r", "Diamètre", 80, { scale: 2 })}
+      {f.shape === "prism" && <>{dim("r", "Diamètre circonscrit", 80, { scale: 2 })}{dim("h", "Hauteur", 100)}
+        <ParamField label="Nombre de côtés" value={f.p.n ?? 6} min={3} max={64} step={1} unit="" testId="p-n" onLive={(v) => setP({ n: Math.round(v) }, true)} onCommit={(v) => setP({ n: Math.round(v) }, false)} /></>}
+      {f.shape === "trapezoid" && <>{dim("w", "Largeur du bas", 100)}{dim("w2", "Largeur du haut", 100)}{dim("d", "Longueur (Y)", 150)}{dim("h", "Hauteur", 100)}</>}
+      {f.shape === "screw" && <>{dim("r", "Diamètre nominal", 30, { scale: 2 })}{dim("pitch", "Pas", 5, { min: 0.1 })}{dim("h", "Longueur", 100)}
+        <div class="hint" data-testid="screw-rod-note">Filet ISO 60° taillé en hélice (pas gros ISO : voir les puces du trou). Calcul de quelques secondes.</div></>}
       {f.shape === "cone" && <>{dim("r", "Diamètre de la base", 80, { scale: 2, min: 0 })}{dim("r2", "Diamètre du haut (0 = pointe)", 80, { scale: 2, min: 0 })}{dim("h", "Hauteur", 100)}</>}
-      {(f.shape === "cylinder" || f.shape === "cone") && (
+      {(f.shape === "cylinder" || f.shape === "cone" || f.shape === "prism" || f.shape === "screw") && (
         <Segmented label="Direction de l'axe" value={f.axis} options={[{ value: "z", label: "Z (haut)" }, { value: "x", label: "X" }, { value: "y", label: "Y" }]} onChange={(axis) => upd({ ...f, axis })} testId="axis" />
       )}
       <details class="more" open={false}>
@@ -182,7 +187,13 @@ function HoleForm({ f, upd }: { f: HoleFeature; upd: Upd }) {
       <div class="chips" aria-label="Diamètres courants">
         {[3, 3.4, 4, 5, 6, 8, 10].map((d) => <button key={d} type="button" class={`chip${f.dia === d ? " on" : ""}`} onClick={() => upd({ ...f, dia: d, thread: undefined })}>Ø{String(d).replace(".", ",")}</button>)}
       </div>
-      <Toggle label="Trou traversant" on={f.depth === null} onChange={(t) => upd({ ...f, depth: t ? null : 10 })} testId="through" />
+      {f.thread?.kind === "tap" && (
+        <>
+          <Toggle label="Filet hélicoïdal réel" on={!!f.thread.helical} onChange={(on) => upd({ ...f, thread: { ...f.thread!, helical: on }, depth: on && f.depth === null ? 10 : f.depth })} testId="helical" />
+          {f.thread.helical && <div class="hint" data-testid="helical-note">Filet ISO 60° taillé en hélice : le calcul prend quelques secondes (davantage sur téléphone) et demande une profondeur. Ajoutez-le en dernier.</div>}
+        </>
+      )}
+      <Toggle label="Trou traversant" on={f.depth === null} onChange={(t) => upd({ ...f, depth: t ? null : 10, thread: t && f.thread ? { ...f.thread, helical: false } : f.thread })} testId="through" />
       {f.depth !== null && (
         <ParamField label="Profondeur" value={f.depth} min={0.1} max={60} step={0.5} unit="mm" testId="p-depth" bind={{ id: f.id, key: "depth" }}
           onLive={(x) => upd({ ...f, depth: x }, true)} onCommit={(x) => upd({ ...f, depth: x })} />
