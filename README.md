@@ -150,3 +150,7 @@ Principes qui garantissent la fiabilité :
 
 Menu → **Tutoriels et glossaire** : une page par fonction (étapes, astuces, captures d'écran), avec recherche et catégories. Le bouton **?** des panneaux d'édition et de l'esquisse ouvre directement la page concernée.
 Les pages sont dans `src/tuto/pages.ts`. Les captures (`src/tuto/img/*.jpg`) sont générées depuis l'application compilée : `npm run build && NODE_PATH=$(npm root -g) node tests/shots/make.cjs`.
+
+## Version HTML autonome et protégée (V2)
+
+Un seul fichier HTML, sans installation ni réseau : `npm run build:standalone && DAO_PASSWORD='…' node tools/make-standalone.mjs dist-v2` produit `DAO3D-V2.html` (application, moteur 3D et captures du glossaire chiffrés en AES-256-GCM, clé dérivée du mot de passe par PBKDF2 1 000 000 itérations) et `DAO3D-V2.zip` (le même fichier zippé). Le mot de passe n'est jamais écrit dans un fichier. Nécessite Edge ou Chrome récent.

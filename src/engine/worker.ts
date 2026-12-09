@@ -7,7 +7,7 @@ import { Engine, describeError } from "./engine";
 import type { ComputeResult, Feature } from "../model/types";
 
 export type ToWorker =
-  | { type: "init" }
+  | { type: "init"; /** Standalone single-file build: the WASM bytes travel with the message instead of being fetched. */ wasm?: ArrayBuffer }
   | { type: "compute"; rid: number; features: Feature[]; tolerance: number; angularTolerance: number; detail: boolean }
   | { type: "stl"; rid: number; tolerance: number; format?: "stl" | "3mf" | "obj"; name?: string };
 
@@ -30,7 +30,12 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
   try {
     if (msg.type === "init") {
       const t0 = performance.now();
-      setOC(await opencascade({ locateFile: () => wasmUrl }));
+      const bytes = msg.wasm;
+      // Emscripten accepts an `instantiateWasm` hook (not in the package's typings)
+      const opts = bytes
+        ? { instantiateWasm: (imports: WebAssembly.Imports, ok: (i: WebAssembly.Instance, m: WebAssembly.Module) => void) => { void WebAssembly.instantiate(bytes, imports).then((r) => ok(r.instance, r.module)); return {}; } }
+        : { locateFile: () => wasmUrl };
+      setOC(await opencascade(opts as never));
       post({ type: "ready", ms: performance.now() - t0 });
     } else if (msg.type === "compute") {
       const result = engine.compute(

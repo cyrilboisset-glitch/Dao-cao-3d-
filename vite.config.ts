@@ -61,10 +61,12 @@ export default defineConfig({
   base: "./",
   plugins: [offlineServiceWorker()],
   build: {
+    outDir: process.env.DAO_STANDALONE ? "dist-sa" : "dist",
     target: "es2022",
     assetsInlineLimit: 0, // never inline the WASM binary
     chunkSizeWarningLimit: 2000,
   },
-  worker: { format: "es" },
+  // The single-file build (tools/make-standalone.mjs) needs a classic worker: a module worker cannot be loaded from a blob of a local file.
+  worker: { format: process.env.DAO_STANDALONE ? "iife" : "es" },
   define: { __BUILD_DATE__: JSON.stringify(new Date().toISOString()) },
 });

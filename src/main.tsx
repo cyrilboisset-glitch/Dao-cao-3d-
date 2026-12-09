@@ -10,7 +10,7 @@ void boot();
 // Offline support: the service worker is generated at build time (see vite.config.ts).
 // It is registered once the 3D engine has loaded, so its precaching never competes with the
 // first download of the (large) WASM file.
-if ("serviceWorker" in navigator && import.meta.env.PROD) {
+if ("serviceWorker" in navigator && import.meta.env.PROD && location.protocol !== "file:") {
   engine.ready
     .then(() => navigator.serviceWorker.register("./sw.js"))
     .then((reg) => {

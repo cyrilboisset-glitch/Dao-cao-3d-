@@ -25,7 +25,11 @@ export class EngineClient {
   onFatal: (message: string) => void = () => {};
 
   constructor() {
-    this.worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+    // Single-file standalone build (tools/make-standalone.mjs): worker code and WASM are embedded in the page, not fetched.
+    const sa = (globalThis as unknown as { __DAO_STANDALONE?: { worker: string; wasm: Uint8Array } }).__DAO_STANDALONE;
+    this.worker = sa
+      ? new Worker(URL.createObjectURL(new Blob([sa.worker], { type: "text/javascript" })))
+      : new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
     this.ready = new Promise((res, rej) => { this.readyResolve = res; this.readyReject = rej; });
     this.worker.onmessage = (ev: MessageEvent<FromWorker>) => this.onMessage(ev.data);
     this.worker.onerror = (ev) => {
@@ -33,7 +37,10 @@ export class EngineClient {
       this.readyReject(new Error(msg));
       this.onFatal(msg);
     };
-    this.send({ type: "init" });
+    if (sa) {
+      const wasm = sa.wasm.buffer.slice(sa.wasm.byteOffset, sa.wasm.byteOffset + sa.wasm.byteLength) as ArrayBuffer;
+      this.worker.postMessage({ type: "init", wasm } satisfies ToWorker, [wasm]);
+    } else this.send({ type: "init" });
   }
 
   private send(m: ToWorker) {
