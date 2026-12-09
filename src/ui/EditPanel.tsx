@@ -234,11 +234,24 @@ function FilletForm({ f, upd, minLen }: { f: FilletFeature; upd: Upd; minLen: nu
 }
 
 function ChamferForm({ f, upd, minLen }: { f: ChamferFeature; upd: Upd; minLen: number }) {
+  const max = Math.max(5, Math.min(30, minLen / 2));
+  const two = f.d2 !== undefined;
+  const angle = (Math.atan2(f.d2 ?? f.d, f.d) * 180) / Math.PI;
   return (
     <>
       <div class="hint">{f.edges.length} arête{f.edges.length > 1 ? "s" : ""} chanfreinée{f.edges.length > 1 ? "s" : ""}.</div>
-      <ParamField label="Distance" value={f.d} min={0.1} max={Math.max(5, Math.min(30, minLen / 2))} step={0.1} unit="mm" testId="p-d" bind={{ id: f.id, key: "d" }}
+      <Toggle label="Deux longueurs différentes" on={two} onChange={(on) => upd(on ? { ...f, d2: f.d } : { ...f, d2: undefined, swap: undefined, bind: f.bind ? Object.fromEntries(Object.entries(f.bind).filter(([k]) => k !== "d2")) : undefined })} testId="chamfer-two" />
+      <ParamField label={two ? "Longueur 1 (face A)" : "Distance"} value={f.d} min={0.1} max={max} step={0.1} unit="mm" testId="p-d" bind={{ id: f.id, key: "d" }}
         onLive={(d) => upd({ ...f, d }, true)} onCommit={(d) => upd({ ...f, d })} />
+      {two && (
+        <>
+          <ParamField label="Longueur 2 (face B)" value={f.d2!} min={0.1} max={max} step={0.1} unit="mm" testId="p-d2" bind={{ id: f.id, key: "d2" }}
+            onLive={(d2) => upd({ ...f, d2 }, true)} onCommit={(d2) => upd({ ...f, d2 })} />
+          <div class="hint" data-testid="chamfer-angle">Angle du chanfrein : {String(Math.round(angle * 10) / 10).replace(".", ",")}° par rapport à la face A (il découle des deux longueurs : 45° si elles sont égales).</div>
+          <Toggle label="Inverser les faces A et B" on={!!f.swap} onChange={(swap) => upd({ ...f, swap })} testId="chamfer-swap" />
+          <div class="hint">Face A : la face voisine la plus tournée vers le haut (sinon vers +X, puis +Y).</div>
+        </>
+      )}
     </>
   );
 }

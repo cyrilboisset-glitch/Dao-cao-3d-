@@ -274,13 +274,33 @@ export function buildFillet(shape: Shape3D, f: FilletFeature): Shape3D {
   }
 }
 
+/** Face A of an edge: of the two adjacent faces, the one turned most towards +Z (then +X, then +Y); `swap` takes the other. */
+function chamferFace(shape: Shape3D, edge: Edge, swap: boolean): Face {
+  const adj = shape.faces.filter((fc) => fc.edges.some((e) => e.isSame(edge)));
+  if (adj.length !== 2) throw new FeatureError("Un chanfrein à deux longueurs demande une arête entre deux faces.");
+  const score = (fc: Face) => { const n = fc.normalAt(); return n.z + 1e-3 * n.x + 1e-6 * n.y; };
+  const [a, b] = score(adj[0]) >= score(adj[1]) ? [adj[0], adj[1]] : [adj[1], adj[0]];
+  return swap ? b : a;
+}
+
 export function buildChamfer(shape: Shape3D, f: ChamferFeature): Shape3D {
   if (!f.edges.length) throw new FeatureError("Aucune arête sélectionnée.");
   const d = need(f.d, "La distance");
   const edges = findEdges(shape, f.edges);
   try {
-    return shape.chamfer(d, (e) => e.inList(edges));
-  } catch {
+    if (f.d2 === undefined || Math.abs(f.d2 - d) < 1e-9) return shape.chamfer(d, (e) => e.inList(edges));
+    const d2 = need(f.d2, "La seconde distance");
+    // asymmetric: `d` on face A and `d2` on face B of each edge
+    const faceA = new Map<Edge, Face>();
+    for (const e of edges) faceA.set(e, chamferFace(shape, e, !!f.swap));
+    return shape.chamfer((e: Edge) => {
+      const hit = edges.find((x) => x.isSame(e));
+      if (!hit) return null;
+      const face = faceA.get(hit)!;
+      return { distances: [d, d2] as [number, number], selectedFace: (ff) => ff.inList([face]) };
+    });
+  } catch (err) {
+    if (err instanceof FeatureError) throw err;
     throw new FeatureError("Chanfrein trop grand pour ces arêtes : réduisez-le.");
   }
 }

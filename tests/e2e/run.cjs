@@ -555,6 +555,24 @@ async function main() {
     const removed = 40 * 40 * 20 - cm.volume;
     check("chanfrein 2 mm sur la face du dessus : volume retiré = 320 − 32/3 (formule exacte)", approx(removed, 320 - 32 / 3, 1e-3), `${removed}`);
     check("chanfrein étanche", cm.watertight);
+    // two different lengths: 4 mm on the top face, 1 mm down the sides (angle atan(1/4) = 14°)
+    await setParam(p, "p-d", 4);
+    await click(p, "chamfer-two");
+    await setParam(p, "p-d2", 1);
+    await settle(p);
+    cm = await mesh(p);
+    const removed2 = 40 * 40 * 20 - cm.volume;
+    check("chanfrein 4 × 1 : volume retiré entre 4·(40·4·1/2)·0,8 et 4·(40·4·1/2)", removed2 > 4 * 80 * 0.8 && removed2 < 4 * 80, `${removed2}`);
+    check("chanfrein 4 × 1 : angle affiché 14°", (await p.locator(T("chamfer-angle")).innerText()).includes("14"), await p.locator(T("chamfer-angle")).innerText());
+    check("chanfrein 4 × 1 : étanche", cm.watertight);
+    const topSpan = await p.evaluate(() => { const m = window.__app.result.mesh; let mx = -Infinity; for (let i = 0; i < m.vertices.length; i += 3) if (Math.abs(m.vertices[i + 2] - 20) < 1e-3) mx = Math.max(mx, m.vertices[i]); return mx; });
+    check("chanfrein 4 × 1 : 4 mm pris sur la face du dessus", Math.abs(topSpan - 16) < 1e-3, String(topSpan));
+    await click(p, "chamfer-swap");
+    await settle(p);
+    const topSpan2 = await p.evaluate(() => { const m = window.__app.result.mesh; let mx = -Infinity; for (let i = 0; i < m.vertices.length; i += 3) if (Math.abs(m.vertices[i + 2] - 20) < 1e-3) mx = Math.max(mx, m.vertices[i]); return mx; });
+    check("inverser : 1 mm sur le dessus, 4 mm sur les côtés", Math.abs(topSpan2 - 19) < 1e-3, String(topSpan2));
+    await click(p, "chamfer-swap");
+    await settle(p);
     await click(p, "edit-ok");
     await settle(p);
     // cone, subtract it: cone placed on the top, pointing down is not needed — just a cut with a cylinder along X

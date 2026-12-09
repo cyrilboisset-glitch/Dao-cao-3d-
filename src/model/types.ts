@@ -146,7 +146,12 @@ export interface FilletFeature extends FeatureBase {
 export interface ChamferFeature extends FeatureBase {
   kind: "chamfer";
   edges: EdgeRef[];
+  /** Length on face A (symmetric 45° chamfer when `d2` is absent). */
   d: number;
+  /** Length on face B: with `d2` the chamfer is asymmetric, its angle follows atan(d2 / d). */
+  d2?: number;
+  /** Face A of an edge is the adjacent face turned most towards +Z (then +X, then +Y); `swap` takes the other one. */
+  swap?: boolean;
 }
 
 /** A planar face identified by geometry (a point on it and its outward normal), never by index. */

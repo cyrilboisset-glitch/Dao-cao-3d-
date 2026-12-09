@@ -249,6 +249,35 @@ describe("fillet and chamfer", () => {
     const m = run([b, chamfer(edge, 2)]).res.mesh!;
     expect(near(m.volume, 8000 - 2 * 20, 1e-5)).toBe(true);
   });
+  it("asymmetric chamfer: d on the top face, d2 on the side, volume d*d2/2*L, and swap exchanges them", () => {
+    const b = box(20, 20, 20);
+    const m0 = run([b]).res.mesh!;
+    const edge = ref(m0, (e) => Math.abs(e.mid[0] - 10) < 1e-6 && Math.abs(e.mid[2] - 20) < 1e-6);
+    const c = { ...chamfer(edge, 6), d2: 2 };
+    const r = run([b, c]).res;
+    expect(r.statuses[c.id].ok, r.statuses[c.id].message).toBe(true);
+    expect(near(r.mesh!.volume, 8000 - (6 * 2 / 2) * 20, 1e-5)).toBe(true);
+    // face A = top (+Z): 6 mm taken along the top, 2 mm down the side
+    const top = r.mesh!.vertices;
+    let maxXatTop = -Infinity;
+    for (let i = 0; i < top.length; i += 3) if (Math.abs(top[i + 2] - 20) < 1e-6) maxXatTop = Math.max(maxXatTop, top[i]);
+    expect(near(maxXatTop, 10 - 6, 1e-6)).toBe(true);
+    const sw = run([b, { ...c, swap: true }]).res.mesh!;
+    let maxXatTop2 = -Infinity;
+    for (let i = 0; i < sw.vertices.length; i += 3) if (Math.abs(sw.vertices[i + 2] - 20) < 1e-6) maxXatTop2 = Math.max(maxXatTop2, sw.vertices[i]);
+    expect(near(maxXatTop2, 10 - 2, 1e-6)).toBe(true);
+    expect(near(sw.volume, 8000 - 6 * 20, 1e-5)).toBe(true);
+  });
+  it("asymmetric chamfer on several edges at once", () => {
+    const b = box(20, 20, 20);
+    const m0 = run([b]).res.mesh!;
+    const edges = ref(m0, (e) => Math.abs(e.mid[2] - 20) < 1e-6 && e.type === "LINE");
+    const c = { ...chamfer(edges, 3), d2: 1.5 };
+    const r = run([b, c]).res;
+    expect(r.statuses[c.id].ok, r.statuses[c.id].message).toBe(true);
+    expect(r.mesh!.watertight).toBe(true);
+    expect(r.mesh!.volume).toBeLessThan(8000 - 4 * (3 * 1.5 / 2) * 17);
+  });
   it("fillet all top edges of a box", () => {
     const b = box(20, 20, 20);
     const m0 = run([b]).res.mesh!;

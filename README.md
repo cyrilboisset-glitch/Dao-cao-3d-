@@ -124,6 +124,7 @@ Principes qui garantissent la fiabilité :
     glissière), trou de serrure, pion de centrage et son logement, tenon et mortaise, rail et rainure en queue d'aronde,
     rainure et coulisse en T, ergot de fin de course, clip à encliquetage, tenon et fente de quart de tour ;
   - charnières : à axe (articulations imbriquées, trou pour l'axe) et souple (film mince).
+  - chanfrein à deux longueurs (angle libre, face A/B inversables).
   Tous les jeux sont à saisir par vous (0 par défaut, jamais inventés) ; les cotes de départ sont génériques, à régler d'après
   la fiche de votre aimant, insert, écrou ou roulement.
   **Limites connues** : fixations posées sur une face horizontale du dessus ; clip à crochet rectangulaire sans pente d'entrée ;
