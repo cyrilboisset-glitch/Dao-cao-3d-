@@ -179,6 +179,26 @@ async function main() {
       await p.waitForFunction(() => !window.__app.computing, null, { timeout: 120000 });
       await snap(p, "trou-taraude-1", ["custom-tap-note", "hole-custom-off"]); await click(p, "edit-cancel"); await settle(p);
     });
+    await scenario("trou-existant", async (p) => {
+      await newProject(p); await addBox(p, 40, 40, 20); await click(p, "tool-shapes"); await click(p, "shape-cylinder"); await settle(p);
+      await p.locator(`${T("mode")} button[data-value=cut]`).click();
+      await setParam(p, "p-r", 9); await setParam(p, "p-h", 12);
+      await p.evaluate(() => { document.querySelector("details.more").open = true; }); await p.waitForTimeout(300);
+      await setParam(p, "pos-Z", 8); await setParam(p, "pos-X", 0); await setParam(p, "pos-Y", 0);
+      await click(p, "edit-ok"); await settle(p);
+      let found = false;
+      for (let k = 0; k < 36 && !found; k++) {
+        const ang = ((k % 12) * Math.PI) / 6, z = [18.5, 17, 15][Math.floor(k / 12)];
+        const sp = await screenOf(p, [4.5 * Math.cos(ang), 4.5 * Math.sin(ang), z]);
+        await p.mouse.click(sp.x, sp.y); await p.waitForTimeout(250);
+        found = (await p.locator(T("act-bore-tap")).count()) === 1;
+      }
+      if (!found) throw new Error("paroi du trou introuvable");
+      await snap(p, "trou-existant-1", ["act-bore-tap"]);
+      await click(p, "act-bore-tap"); await settle(p); await setParam(p, "p-hpitch", 1.5);
+      await p.waitForFunction(() => !window.__app.computing, null, { timeout: 120000 });
+      await snap(p, "trou-existant-2", ["bore-note", "p-hpitch"]); await click(p, "edit-cancel"); await settle(p);
+    });
     await scenario("filet-tige", async (p) => {
       await newProject(p); await addCylinder(p, 10, 12); await tapWorld(p, [3.3, -3.7, 5]); await snap(p, "filet-tige-0", ["act-thread"]);
       await click(p, "act-thread"); await p.waitForFunction(() => !window.__app.computing, null, { timeout: 120000 });

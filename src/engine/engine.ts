@@ -122,6 +122,10 @@ export class Engine {
       }
       case "hole": {
         if (!prev) throw new FeatureError("Il faut un volume pour percer un trou.");
+        if (f.existing) {
+          if (!f.thread?.helical || f.thread.kind !== "tap") return { shape: prev, owned: false };
+          return { shape: cutHoleThread(prev, f), owned: true };
+        }
         const bored = combine(prev, buildHole(f, this.bigLen(prev)), "cut");
         if (!(f.thread?.helical && f.thread.kind === "tap")) return { shape: bored, owned: true };
         try { return { shape: cutHoleThread(bored, f), owned: true }; } finally { bored.delete(); }

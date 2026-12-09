@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
-  clearSelection, fitView, requestView, set, setSelection, startChamfer, startFillet, startHead, startHole, startShell, startThread, openSketch, state, toast,
+  clearSelection, fitView, requestView, set, setSelection, startChamfer, startFillet, startHead, startHole, startBoreTap, startShell, startThread, openSketch, state, toast,
   useApp, type MeasureState,
 } from "../app";
 import { Viewer, type PickResult, type SketchLines, type SnapResult } from "./viewer";
 import { tangentChain, angleAt, distance3, sketchPlaneForFace } from "../model/topology";
 import { usedSketches } from "../model/doc";
-import { circleFace, rodFace } from "../model/rodparts";
+import { boreFace, circleFace, rodFace } from "../model/rodparts";
 import { entityPaths } from "../sketch/entities";
 import type { Vec3 } from "../model/types";
 import { Btn } from "./components";
@@ -167,6 +167,9 @@ export function ViewerPane() {
           )}
           {faceInfo?.type === "CYLINDRE" && !sel.edges.length && mesh && rodFace(mesh, sel.faces[0]) && (
             <button role="menuitem" onClick={() => startThread(sel.faces[0])} data-testid="act-thread"><IHole />Filet sur la tige</button>
+          )}
+          {faceInfo?.type === "CYLINDRE" && !sel.edges.length && mesh && boreFace(mesh, sel.faces[0]) && (
+            <button role="menuitem" onClick={() => startBoreTap(sel.faces[0])} data-testid="act-bore-tap"><IHole />Tarauder ce trou</button>
           )}
           {faceInfo?.type === "PLANE" && !sel.edges.length && mesh && circleFace(mesh, sel.faces[0]) && (
             <>

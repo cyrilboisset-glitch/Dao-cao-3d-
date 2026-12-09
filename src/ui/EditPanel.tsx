@@ -67,7 +67,7 @@ function titleOf(f: Feature): string {
     case "primitive": return SHAPE_LABEL[f.shape];
     case "extrude": return "Extrusion";
     case "revolve": return "Révolution";
-    case "hole": return "Trou";
+    case "hole": return f.existing ? "Tarauder un trou" : "Trou";
     case "fillet": return "Congé";
     case "chamfer": return "Chanfrein";
     case "shell": return "Coque";
@@ -159,7 +159,29 @@ function RevolveForm({ f, upd, modeOptions }: { f: RevolveFeature; upd: Upd; mod
 
 // ----------------------------------------------------------------------- hole --
 
+/** Thread cut in a bore that already exists: diameter and depth are the bore's own, only the thread is set here. */
+function BoreTapForm({ f, upd }: { f: HoleFeature; upd: Upd }) {
+  const t = f.thread ?? { size: "custom", kind: "tap" as const, helical: true, pitch: 1, profile: "iso" as const };
+  const info = holeThreadInfo(f);
+  return (
+    <>
+      <div class="hint" data-testid="bore-note">Trou existant de Ø{String(f.dia).replace(".", ",")} mm, {f.depth === null ? "traversant" : `profond de ${String(f.depth).replace(".", ",")} mm`}. Rien n'est percé : seul le filet est taillé vers l'extérieur, jusqu'à Ø{String(Math.round((f.dia + (t.pitch ?? 1)) * 1000) / 1000).replace(".", ",")} mm (le diamètre qu'aura la tige). Le calcul prend plusieurs secondes ; un trou traversant est fileté sur toute l'épaisseur de la pièce.</div>
+      <Segmented label="Profil du filet" value={t.profile ?? "iso"} options={(Object.keys(THREAD_PROFILES) as ThreadProfile[]).map((v) => ({ value: v, label: THREAD_PROFILES[v].label }))}
+        onChange={(profile) => upd({ ...f, thread: { ...t, profile } })} testId="hole-profile" />
+      <ParamField label="Pas du filet" value={t.pitch ?? 1} min={0.2} max={12} step={0.05} unit="mm" testId="p-hpitch" bind={{ id: f.id, key: "h.pitch" }}
+        onLive={(pitch) => upd({ ...f, thread: { ...t, pitch } }, true)} onCommit={(pitch) => upd({ ...f, thread: { ...t, pitch } })} />
+      <Segmented label="Jeu du filet (ISO 965, position)" value={t.fitPos ?? "H"} options={INTERNAL_POSITIONS.map((v) => ({ value: v, label: v === "H" ? "H (aucun)" : v }))}
+        onChange={(fitPos) => upd({ ...f, thread: { ...t, fitPos } })} testId="hole-fit-pos" />
+      <div class="hint" data-testid="hole-fit-note">Filet intérieur : ISO 965 position {t.fitPos ?? "H"} ({mm3(isoDeviation(t.fitPos, info?.pitch ?? 1))} mm sur le diamètre, groove décalé de {mm3(internalShift(t.fitPos, info?.pitch ?? 1))} mm). Le jeu de la tige se règle sur la tige.</div>
+    </>
+  );
+}
+
 function HoleForm({ f, upd }: { f: HoleFeature; upd: Upd }) {
+  return f.existing ? <BoreTapForm f={f} upd={upd} /> : <PlainHoleForm f={f} upd={upd} />;
+}
+
+function PlainHoleForm({ f, upd }: { f: HoleFeature; upd: Upd }) {
   // offsets are relative to the point where the hole was first placed
   const origin = useRef<Vec3>(f.point);
   const frame = useMemo(() => planeFromFace(f.point, f.normal), [f.normal, f.point]);

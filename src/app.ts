@@ -13,7 +13,7 @@ import { evaluate, usedNames } from "./model/expr";
 import { newId } from "./sketch/entities";
 import { parseStl, type StlMesh } from "./model/stl";
 import { LIBRARY, buildPart, partProblem } from "./model/library";
-import { circleFace, headFeature, rodFace, threadFeature, type HeadKind } from "./model/rodparts";
+import { boreFace, boreTapFeature, circleFace, headFeature, rodFace, threadFeature, type HeadKind } from "./model/rodparts";
 import * as storage from "./storage";
 import { DEFAULT_SETTINGS, type ProjectSummary, type UserSettings } from "./storage";
 
@@ -298,6 +298,17 @@ export function startThread(faceIndex: number) {
   addAndEdit({ ...threadFeature(rod, state.tapPoint), fit: newThreadFit() });
 }
 
+/** Threads a bore that already exists (a circle cut out of the part, not made with the hole tool). */
+export function startBoreTap(faceIndex: number) {
+  if (state.edit || state.sketch) return;
+  const mesh = state.result?.mesh;
+  const bore = mesh ? boreFace(mesh, faceIndex) : null;
+  const f = mesh && bore ? boreTapFeature(mesh, bore, state.tapPoint) : null;
+  if (!f) return toast("Choisissez la paroi d'un trou rond entier (aligné sur X, Y ou Z).", "error");
+  f.thread = { size: "custom", kind: "tap", helical: true, pitch: 1, profile: "iso", fitPos: state.settings.threadFit?.int ?? "H" };
+  addAndEdit(f);
+}
+
 export function startShell(faceIndex: number) {
   if (state.edit || state.sketch) return;
   const mesh = state.result?.mesh;
@@ -310,7 +321,7 @@ export function startShell(faceIndex: number) {
 export function startPattern(sourceId: string, type: "linear" | "circular" | "mirror" = "linear") {
   if (state.edit || state.sketch) return;
   const src = getFeature(state.doc, sourceId);
-  if (!src || !PATTERN_SOURCES.has(src.kind)) return;
+  if (!src || !PATTERN_SOURCES.has(src.kind) || (src.kind === "hole" && src.existing)) return;
   const p = defaultPattern(sourceId, type);
   if (src.kind === "hole") p.step = [Math.round(src.dia * 3 * 2) / 2, 0, 0];
   addAndEdit(p);

@@ -132,6 +132,8 @@ export interface HoleFeature extends FeatureBase {
   /** null = through all. */
   depth: number | null;
   type: HoleType;
+  /** The bore already exists (e.g. a circle cut out of the part): only the helical thread is cut, nothing is drilled. `dia` and `depth` then describe that existing bore. */
+  existing?: boolean;
   /** Counterbore diameter / depth, or countersink diameter (90° included angle). */
   cbDia: number;
   cbDepth: number;

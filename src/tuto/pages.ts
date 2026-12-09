@@ -518,6 +518,24 @@ export const PAGES: TutoPage[] = [
     see: ["filet-apparier", "jeux-filets"],
   },
   {
+    id: "trou-existant", cat: "filets", title: "Tarauder un trou déjà dessiné (cercle puis enlever)", summary: "Un filet dans un trou fait par un cercle ou un cylindre « enlever », pas par l'outil Trou.",
+    where: "Touchez la **paroi** d'un trou rond (à l'intérieur) → **Tarauder ce trou**.",
+    steps: [
+      "Faites votre trou comme vous voulez : un cercle d'esquisse extrudé en **Enlever**, ou un cylindre en mode **Enlever**.",
+      "Touchez l'**intérieur** du trou, sur la paroi ronde (pas le fond ni le dessus de la pièce).",
+      "Touchez **Tarauder ce trou**. Le diamètre et la profondeur du trou sont lus tout seuls : rien n'est percé, seul le filet est taillé.",
+      "Réglez le **profil**, le **pas** et le **jeu ISO 965** (position G ou H). Le filet est taillé vers l'extérieur d'un demi-pas : la note donne le diamètre qu'aura la tige.",
+      "Un trou **borgne** est fileté sur sa profondeur ; un trou **traversant** sur toute l'épaisseur. Le calcul prend plusieurs secondes.",
+    ],
+    tips: ["Pour la tige qui va dedans : touchez son côté → **Filet sur la tige** → choisissez ce trou dans la liste pour que la tige s'adapte.", "Le trou doit être rond, entier et aligné sur X, Y ou Z. Si vous modifiez le cercle ensuite, refaites le taraudage."],
+    shots: [
+      { img: "trou-existant-1", caption: "La paroi du trou est touchée : le menu propose « Tarauder ce trou »." },
+      { img: "trou-existant-2", caption: "Le panneau lit Ø et profondeur du trou ; vous réglez pas, profil et jeu." },
+    ],
+    see: ["trou-taraude", "filet-apparier", "filet-tige"],
+    words: "cercle enlever matière percer cylindre existant paroi",
+  },
+  {
     id: "filet-tige", cat: "filets", title: "Filet sur une tige", summary: "Un pas de vis hélicoïdal sur un cylindre.",
     where: "Touchez le **côté** d'un cylindre → **Filet sur la tige**.",
     steps: [

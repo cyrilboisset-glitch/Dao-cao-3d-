@@ -1513,6 +1513,42 @@ endsolid c`);
       await settle(p);
     }
 
+    section("Tarauder un trou fait par un cylindre « enlever »");
+    {
+      await click(p, "menu-btn"); await click(p, "menu-projects"); await click(p, "project-new"); await settle(p);
+      await click(p, "tool-shapes"); await click(p, "shape-box"); await settle(p);
+      await setParam(p, "p-w", 40); await setParam(p, "p-d", 40); await setParam(p, "p-h", 20);
+      await click(p, "edit-ok"); await settle(p);
+      await click(p, "tool-shapes"); await click(p, "shape-cylinder"); await settle(p);
+      await p.locator(`${T("mode")} button[data-value=cut]`).click();
+      await setParam(p, "p-r", 9); await setParam(p, "p-h", 12); // Ø9 hole, 12 deep from the top face
+      await p.locator("summary", { hasText: "Position" }).click();
+      await setParam(p, "pos-Z", 8);
+      await setParam(p, "pos-X", 0); await setParam(p, "pos-Y", 0);
+      await click(p, "edit-ok"); await settle(p);
+      const v0 = (await mesh(p)).volume;
+      let found = false;
+      for (let k = 0; k < 36 && !found; k++) {
+        const ang = ((k % 12) * Math.PI) / 6, z = [18.5, 17, 15][Math.floor(k / 12)]; // the far wall is only visible just under the rim
+        const sp = await screenOf(p, [4.5 * Math.cos(ang), 4.5 * Math.sin(ang), z]);
+        await p.mouse.click(sp.x, sp.y); await p.waitForTimeout(250);
+        found = (await p.locator(T("act-bore-tap")).count()) === 1;
+      }
+      check("la paroi d'un trou rond offre « Tarauder ce trou »", found);
+      await click(p, "act-bore-tap");
+      await settle(p);
+      check("panneau : trou existant, Ø9 et 12 mm de profondeur", (await p.locator(T("bore-note")).innerText()).includes("Ø9 mm") && (await p.locator(T("bore-note")).innerText()).includes("12"));
+      await setParam(p, "p-hpitch", 1.5);
+      await p.waitForFunction(() => !window.__app.computing, null, { timeout: 120000 });
+      await settle(p);
+      const m1 = await mesh(p);
+      const band = Math.PI * (5.25 * 5.25 - 4.5 * 4.5) * 12;
+      const removed = v0 - m1.volume;
+      check("le filet est taillé dans le trou existant (volume retiré cohérent)", removed > 0.1 * band && removed < band && m1.watertight, String(removed));
+      check("aucun trou supplémentaire percé : une seule opération ajoutée", await p.evaluate(() => window.__app.doc.features.filter((f) => f.kind === "hole").length) === 1);
+      await click(p, "edit-cancel"); await settle(p); // leave no heavy thread behind for the sections that follow
+    }
+
     section("Filet adapté à un trou taraudé");
     {
       await click(p, "menu-btn");
@@ -1698,7 +1734,7 @@ endsolid c`);
       check("le bouton ? d'un panneau ouvre la page du cylindre", (await p.locator(T("tuto-page")).innerText()).toLowerCase().includes("cylindre"));
       await p.keyboard.press("Escape");
       await settle(p);
-      if (await p.locator(T("edit-cancel")).count()) await click(p, "edit-cancel");
+      if (await p.locator(T("edit-cancel")).count()) await p.locator(T("edit-cancel")).dispatchEvent("click");
       await settle(p);
     }
 

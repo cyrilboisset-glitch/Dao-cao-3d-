@@ -1,9 +1,9 @@
 // Screw heads and threads from the faces of a round rod: detects circular end faces and complete cylindrical faces
 // in the mesh, and proposes starting dimensions (proportions only: the user adjusts them in the panel).
 import { specsForDiameter } from "./threads";
-import { defaultPrimitive } from "./doc";
+import { defaultHole, defaultPrimitive } from "./doc";
 import { newId } from "../sketch/entities";
-import type { Axis, MeshResult, PrimitiveFeature, ThreadFeature, Vec3 } from "./types";
+import type { Axis, HoleFeature, MeshResult, PrimitiveFeature, ThreadFeature, Vec3 } from "./types";
 
 export interface RodEnd { axis: Axis; /** +1 when the outward normal points to +axis, −1 otherwise. */ sign: 1 | -1; /** Coordinate of the face along the axis. */ at: number; centre: Vec3; r: number }
 export interface Rod { axis: Axis; centre: Vec3; r: number; min: number; max: number }
@@ -60,6 +60,63 @@ export function rodFace(mesh: MeshResult, i: number): Rod | null {
   if (w1 < 1e-6 || Math.abs(w1 - w2) > 1e-3 * w1 + 1e-4) return null; // a part of a cylinder, not the whole turn
   const centre: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
   return { axis: AX[a], centre, r: w1 / 2, min: min[a], max: max[a] };
+}
+
+export interface Bore { axis: Axis; centre: Vec3; r: number; min: number; max: number }
+
+/** A complete cylindrical face seen from inside (a bore: the wall of a hole), axis along x, y or z. */
+export function boreFace(mesh: MeshResult, i: number): Bore | null {
+  const rod = rodFace(mesh, i);
+  if (!rod) return null;
+  const f = mesh.faces[i];
+  const a = idx(rod.axis);
+  const [p, q] = [0, 1, 2].filter((k) => k !== a);
+  const v = mesh.indices[3 * f.triStart] * 3;
+  const radial = [mesh.vertices[v + p] - rod.centre[p], mesh.vertices[v + q] - rod.centre[q]];
+  const n = [mesh.normals[v + p], mesh.normals[v + q]];
+  if (radial[0] * n[0] + radial[1] * n[1] >= 0) return null; // normal pointing outwards: a rod, not a hole
+  // the radius from the vertices themselves (they lie on the circle, the bounding box may miss the quadrants)
+  const { verts } = faceBox(mesh, i);
+  const r = Math.max(...verts.map((w) => Math.hypot(w[p] - rod.centre[p], w[q] - rod.centre[q])));
+  return { axis: rod.axis, centre: rod.centre, r, min: rod.min, max: rod.max };
+}
+
+/** A hole to thread from its wall: where it starts, which way is outwards, its diameter, and its depth (null = open at both ends). */
+export function boreTapFeature(mesh: MeshResult, bore: Bore, near: Vec3 | null): HoleFeature | null {
+  const a = idx(bore.axis);
+  const tol = 0.02;
+  // a blind hole has a disc at one end, as wide as the bore, whose normal points into the cavity
+  let bottom: RodEnd | null = null;
+  for (let k = 0; k < mesh.faces.length; k++) {
+    const e = circleFace(mesh, k);
+    if (!e || e.axis !== bore.axis) continue;
+    if (Math.abs(e.r - bore.r) > 0.01 * bore.r + 0.01) continue;
+    if ([0, 1, 2].some((c) => c !== a && Math.abs(e.centre[c] - bore.centre[c]) > tol)) continue;
+    const atMin = Math.abs(e.at - bore.min) < tol && e.sign === 1;
+    const atMax = Math.abs(e.at - bore.max) < tol && e.sign === -1;
+    if (atMin || atMax) { bottom = e; break; }
+  }
+  const point: Vec3 = [...bore.centre] as Vec3;
+  const normal: Vec3 = [0, 0, 0];
+  let depth: number | null;
+  if (bottom) {
+    const mouthAtMax = Math.abs(bottom.at - bore.min) < tol; // bottom at the min end: the hole opens towards +axis
+    point[a] = mouthAtMax ? bore.max : bore.min;
+    normal[a] = mouthAtMax ? 1 : -1;
+    depth = bore.max - bore.min;
+  } else {
+    const fromMin = !near || Math.abs(near[a] - bore.min) <= Math.abs(near[a] - bore.max);
+    point[a] = fromMin ? bore.min : bore.max;
+    normal[a] = fromMin ? -1 : 1;
+    depth = null;
+  }
+  // the mesh is a polygon: measured values are a few thousandths off. Snap to a tenth when that close, else keep two decimals.
+  const r3 = (v: number) => { const t = Math.round(v * 10) / 10; return Math.abs(t - v) < 0.02 ? t : Math.round(v * 100) / 100; };
+  const f = defaultHole(point.map(r3) as Vec3, normal);
+  f.dia = r3(bore.r * 2);
+  f.depth = depth === null ? null : r3(depth);
+  f.existing = true;
+  return f;
 }
 
 const round1 = (v: number) => Math.round(v * 10) / 10;

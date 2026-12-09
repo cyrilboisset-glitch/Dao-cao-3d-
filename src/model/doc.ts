@@ -128,7 +128,7 @@ export function featureLabel(f: Feature, doc?: DocumentModel): string {
     case "sketch": return "Esquisse";
     case "extrude": return f.mode === "cut" ? "Extrusion (enlever)" : f.mode === "intersect" ? "Extrusion (intersection)" : "Extrusion";
     case "revolve": return "Révolution";
-    case "hole": return f.thread?.size === "custom" ? `Trou taraudé pas ${fmt(f.thread.pitch ?? 0)}` : f.thread ? `Trou ${f.thread.size} (${f.thread.kind === "tap" ? "taraudage" : "passage"})` : f.type === "cbore" ? "Trou lamé" : f.type === "csink" ? "Trou fraisé" : "Trou";
+    case "hole": return f.existing ? `Taraudage du trou Ø${fmt(f.dia)} pas ${fmt(f.thread?.pitch ?? 0)}` : f.thread?.size === "custom" ? `Trou taraudé pas ${fmt(f.thread.pitch ?? 0)}` : f.thread ? `Trou ${f.thread.size} (${f.thread.kind === "tap" ? "taraudage" : "passage"})` : f.type === "cbore" ? "Trou lamé" : f.type === "csink" ? "Trou fraisé" : "Trou";
     case "fillet": return `Congé R${fmt(f.r)}`;
     case "chamfer": return f.d2 !== undefined && f.d2 !== f.d ? `Chanfrein ${fmt(f.d)} × ${fmt(f.d2)}` : `Chanfrein ${fmt(f.d)}`;
     case "shell": return `Coque ${fmt(f.t)}`;

@@ -140,7 +140,7 @@ function HistoryPanel() {
                 <button class="icon-btn" onClick={() => moveFeature(f.id, -1)} disabled={i === 0 || !!moveProblem(app.doc, f.id, i - 1)} aria-label="Monter" data-testid="feature-up"><IUp size={18} /></button>
                 <button class="icon-btn" onClick={() => moveFeature(f.id, 1)} disabled={i === app.doc.features.length - 1 || !!moveProblem(app.doc, f.id, i + 1)} aria-label="Descendre" data-testid="feature-down"><IDown size={18} /></button>
                 <button class="icon-btn" onClick={() => toggleSuppressed(f.id)} aria-pressed={!!f.suppressed} aria-label={f.suppressed ? `Réactiver ${featureLabel(f)}` : `Désactiver ${featureLabel(f)}`} data-testid="feature-toggle">{f.suppressed ? <IEyeOff size={18} /> : <IEye size={18} />}</button>
-                {PATTERN_SOURCES.has(f.kind) && !f.suppressed && (
+                {PATTERN_SOURCES.has(f.kind) && !(f.kind === "hole" && f.existing) && !f.suppressed && (
                   <span class="feature-actions" data-testid="pattern-actions">
                     <Btn onClick={() => startPattern(f.id, "linear")} testId="hist-pattern-linear">Répéter en ligne</Btn>
                     <Btn onClick={() => startPattern(f.id, "circular")} testId="hist-pattern-circular">Circulaire</Btn>
