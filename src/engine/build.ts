@@ -230,7 +230,7 @@ export function cutHoleThread(prev: Shape3D, f: HoleFeature): Shape3D {
   const margin = 1;
   const start: Vec3 = [f.point[0] + out[0] * margin, f.point[1] + out[1] * margin, f.point[2] + out[2] * margin];
   const band = Math.PI * (R * R - r * r) * depth;
-  return withThreadPhases(prev, (phase) => orient(buildTapGroove(r, R, pitch, depth + margin + (f.depth === null ? 1 : 0), phase, spec.profile), into, start), (removed) => removed > 0.08 * band && removed < band);
+  return withThreadPhases(prev, (phase) => orient(buildTapGroove(r, R, pitch, depth + margin + (f.depth === null ? 1 + 0.37 * Math.max(0, THREAD_PHASES.indexOf(phase)) : 0), phase, spec.profile), into, start), (removed) => removed > 0.08 * band && removed < band);
 }
 
 export function buildPrimitive(f: PrimitiveFeature): Shape3D {
