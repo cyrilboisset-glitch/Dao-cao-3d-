@@ -125,6 +125,7 @@ Principes qui garantissent la fiabilité :
     rainure et coulisse en T, ergot de fin de course, clip à encliquetage, tenon et fente de quart de tour ;
   - charnières : à axe (articulations imbriquées, trou pour l'axe) et souple (film mince).
   - chanfrein à deux longueurs (angle libre, face A/B inversables).
+  - têtes de vis sur une face circulaire (ronde, hexagonale mâle, hexagonale femelle) et filet hélicoïdal sur le côté d'une tige (pas M reconnu depuis le diamètre, sinon 1 mm). Limites : tiges alignées sur X/Y/Z, calcul de plusieurs secondes, petits diamètres (M3) et pas fins parfois refusés.
   Tous les jeux sont à saisir par vous (0 par défaut, jamais inventés) ; les cotes de départ sont génériques, à régler d'après
   la fiche de votre aimant, insert, écrou ou roulement.
   **Limites connues** : fixations posées sur une face horizontale du dessus ; clip à crochet rectangulaire sans pente d'entrée ;

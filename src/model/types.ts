@@ -186,7 +186,25 @@ export interface PatternFeature extends FeatureBase {
   offset: number;
 }
 
+/** External thread cut into a round rod (ISO 60° profile, helical groove). */
+export interface ThreadFeature extends FeatureBase {
+  kind: "thread";
+  /** Point of the rod's axis at the end the thread starts from, and the unit axis direction pointing into the rod. */
+  point: Vec3;
+  dir: Vec3;
+  /** Nominal (outer) radius of the rod. */
+  r: number;
+  pitch: number;
+  /** Threaded length along the axis, and its distance from the starting end. */
+  length: number;
+  offset: number;
+  /** Full length of the rod (to restart the thread from its other end). */
+  rodLen: number;
+  left?: boolean;
+}
+
 export type Feature =
+  | ThreadFeature
   | PrimitiveFeature
   | SketchFeature
   | ExtrudeFeature

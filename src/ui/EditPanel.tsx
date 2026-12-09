@@ -4,7 +4,7 @@ import {
   cancelEdit, commitEdit, currentEditStatus, deleteFeature, oppositeFaceRef, state, updateFeature, useApp,
 } from "../app";
 import type {
-  BoolMode, ChamferFeature, PatternFeature, ShellFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, PrimitiveFeature, RevolveFeature, Vec3,
+  BoolMode, ChamferFeature, PatternFeature, ShellFeature, ThreadFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, PrimitiveFeature, RevolveFeature, Vec3,
 } from "../model/types";
 import { METRIC_COARSE_PITCH, screwHoleDiameter } from "../model/profiles";
 import { MODE_LABEL, SHAPE_LABEL, featureLabel, planeFromFace } from "../model/doc";
@@ -44,6 +44,7 @@ export function EditPanel() {
         {f.kind === "chamfer" && <ChamferForm f={f} upd={upd} minLen={minEdgeLen(f.edges, mesh)} />}
         {f.kind === "pattern" && <PatternForm f={f} upd={upd} />}
         {f.kind === "shell" && <ShellForm f={f} upd={upd} />}
+        {f.kind === "thread" && <ThreadForm f={f} upd={upd} />}
       </div>
       {status && !status.ok && (
         <div class="alert error" role="alert" data-testid="edit-error"><IWarn size={18} />{status.message}</div>
@@ -66,6 +67,7 @@ function titleOf(f: Feature): string {
     case "fillet": return "Congé";
     case "chamfer": return "Chanfrein";
     case "shell": return "Coque";
+    case "thread": return "Filet";
     case "pattern": return f.type === "mirror" ? "Symétrie" : "Répétition";
     default: return "Esquisse";
   }
@@ -302,6 +304,30 @@ function PatternForm({ f, upd }: { f: PatternFeature; upd: Upd }) {
 }
 
 // ----------------------------------------------------------------------- shell --
+
+function ThreadForm({ f, upd }: { f: ThreadFeature; upd: Upd }) {
+  const D = f.r * 2;
+  const sizes = Object.entries(METRIC_COARSE_PITCH).filter(([s]) => Math.abs(Number(s.slice(1)) - D) < 0.06);
+  const maxLen = Math.max(1, f.rodLen - f.offset);
+  const flip = () => {
+    const d: Vec3 = [-f.dir[0], -f.dir[1], -f.dir[2]];
+    const point: Vec3 = [f.point[0] + f.dir[0] * f.rodLen, f.point[1] + f.dir[1] * f.rodLen, f.point[2] + f.dir[2] * f.rodLen];
+    upd({ ...f, point, dir: d, offset: 0 });
+  };
+  return (
+    <>
+      <div class="hint" data-testid="thread-note">Filet ISO 60° taillé en hélice sur une tige de Ø{String(Math.round(D * 100) / 100).replace(".", ",")} mm{sizes.length ? ` (pas gros ${sizes[0][0]} : ${String(sizes[0][1]).replace(".", ",")} mm)` : " : ce diamètre n'est pas une taille métrique connue, réglez le pas vous-même"}. Le calcul prend de 3 à 10 secondes (jusqu'à 30 s avec beaucoup de tours) ; les petits diamètres et les pas fins sont les moins fiables : raccourcissez la longueur filetée si le calcul échoue.</div>
+      <ParamField label="Pas" value={f.pitch} min={0.2} max={Math.max(0.3, Math.min(5, D / 2))} step={0.05} unit="mm" testId="p-thread-pitch" bind={{ id: f.id, key: "thread.pitch" }}
+        onLive={(pitch) => upd({ ...f, pitch }, true)} onCommit={(pitch) => upd({ ...f, pitch })} />
+      <ParamField label="Longueur filetée" value={f.length} min={1} max={Math.max(2, f.rodLen)} step={0.5} unit="mm" testId="p-thread-length" bind={{ id: f.id, key: "thread.length" }}
+        onLive={(length) => upd({ ...f, length }, true)} onCommit={(length) => upd({ ...f, length })} />
+      <ParamField label="Départ à (depuis l'extrémité)" value={f.offset} min={0} max={maxLen} step={0.5} unit="mm" testId="p-thread-offset" bind={{ id: f.id, key: "thread.offset" }}
+        onLive={(offset) => upd({ ...f, offset }, true)} onCommit={(offset) => upd({ ...f, offset })} />
+      <Toggle label="Pas à gauche" on={!!f.left} onChange={(left) => upd({ ...f, left })} testId="thread-left" />
+      <Btn onClick={flip} testId="thread-flip">Partir de l'autre extrémité</Btn>
+    </>
+  );
+}
 
 function ShellForm({ f, upd }: { f: ShellFeature; upd: Upd }) {
   const mesh = state.result?.mesh;

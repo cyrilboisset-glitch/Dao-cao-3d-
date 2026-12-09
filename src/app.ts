@@ -12,6 +12,7 @@ import { evaluate, usedNames } from "./model/expr";
 import { newId } from "./sketch/entities";
 import { parseStl, type StlMesh } from "./model/stl";
 import { LIBRARY, buildPart, partProblem } from "./model/library";
+import { circleFace, headFeature, rodFace, threadFeature, type HeadKind } from "./model/rodparts";
 import * as storage from "./storage";
 import { DEFAULT_SETTINGS, type ProjectSummary, type UserSettings } from "./storage";
 
@@ -263,6 +264,24 @@ export function oppositeFaceRef(mesh: NonNullable<ComputeResult["mesh"]>, ref: F
     if (d < -0.999 && (best < 0 || f.triCount > mesh.faces[best].triCount)) best = i;
   });
   return best < 0 ? null : faceRefOf(mesh, best);
+}
+
+/** Screw head (round, male hexagon, hexagonal socket) on a circular end face. */
+export function startHead(faceIndex: number, kind: HeadKind) {
+  if (state.edit || state.sketch) return;
+  const mesh = state.result?.mesh;
+  const end = mesh ? circleFace(mesh, faceIndex) : null;
+  if (!end) return toast("Choisissez la face circulaire d'une tige (plane, bord rond, perpendiculaire à X, Y ou Z).", "error");
+  addAndEdit(headFeature(kind, end));
+}
+
+/** External thread on the length of a round rod (a complete cylindrical face). */
+export function startThread(faceIndex: number) {
+  if (state.edit || state.sketch) return;
+  const mesh = state.result?.mesh;
+  const rod = mesh ? rodFace(mesh, faceIndex) : null;
+  if (!rod) return toast("Choisissez la partie en longueur d'une tige ronde entière (cylindre aligné sur X, Y ou Z).", "error");
+  addAndEdit(threadFeature(rod, state.tapPoint));
 }
 
 export function startShell(faceIndex: number) {

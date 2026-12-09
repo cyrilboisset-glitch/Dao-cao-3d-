@@ -4,7 +4,7 @@ import { measureVolume, type Shape3D } from "replicad";
 import type { BoolMode, ComputeResult, DocumentModel, Feature, FeatureStatus, SketchFeature } from "../model/types";
 import { PATTERN_SOURCES } from "../model/doc";
 import {
-  FeatureError, patternMoves, buildShell, buildChamfer, buildExtrude, buildFillet, buildHole, buildPrimitive, buildRevolve, combine,
+  FeatureError, patternMoves, buildShell, cutThread, cutHoleThread, buildChamfer, buildExtrude, buildFillet, buildHole, buildPrimitive, buildRevolve, combine,
 } from "./build";
 import { isWatertightShape, meshShape, toBinaryStl, type MeshOptions } from "./mesh";
 import { to3mf, toObj } from "./formats";
@@ -122,7 +122,9 @@ export class Engine {
       }
       case "hole": {
         if (!prev) throw new FeatureError("Il faut un volume pour percer un trou.");
-        return { shape: combine(prev, buildHole(f, this.bigLen(prev)), "cut"), owned: true };
+        const bored = combine(prev, buildHole(f, this.bigLen(prev)), "cut");
+        if (!(f.thread?.helical && f.thread.kind === "tap")) return { shape: bored, owned: true };
+        try { return { shape: cutHoleThread(bored, f), owned: true }; } finally { bored.delete(); }
       }
       case "fillet":
         if (!prev) throw new FeatureError("Il faut un volume pour arrondir une arête.");
@@ -130,6 +132,9 @@ export class Engine {
       case "chamfer":
         if (!prev) throw new FeatureError("Il faut un volume pour chanfreiner une arête.");
         return { shape: buildChamfer(prev, f), owned: true };
+      case "thread":
+        if (!prev) throw new FeatureError("Il faut une tige pour y tailler un filet.");
+        return { shape: cutThread(prev, f), owned: true };
       case "shell":
         if (!prev) throw new FeatureError("Il faut un volume pour créer une coque.");
         return { shape: buildShell(prev, f), owned: true };

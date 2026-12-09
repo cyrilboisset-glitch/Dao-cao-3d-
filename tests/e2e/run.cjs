@@ -1432,6 +1432,55 @@ endsolid c`);
       await settle(p);
     }
 
+    // =====================================================================================
+    section("Têtes de vis et filet sur une tige");
+    {
+      await click(p, "menu-btn");
+      await click(p, "menu-projects");
+      await click(p, "project-new");
+      await settle(p);
+      await click(p, "tool-shapes");
+      await click(p, "shape-cylinder");
+      await settle(p);
+      await setParam(p, "p-r", 10); // diameter 10
+      await setParam(p, "p-h", 12);
+      await click(p, "edit-ok");
+      await settle(p);
+      const base = Math.PI * 5 * 5 * 12;
+      const tt = await screenOf(p, [0, 0, 12]);
+      await p.mouse.click(tt.x, tt.y);
+      await p.waitForTimeout(250);
+      check("face ronde : têtes proposées", await p.locator(T("act-head-hexfemale")).count() === 1 && await p.locator(T("act-head-round")).count() === 1);
+      await click(p, "act-head-hexfemale");
+      await settle(p);
+      const h1 = await mesh(p);
+      check("tête hexagonale femelle : empreinte creusée", h1 && h1.volume < base - 1 && h1.watertight, h1 && h1.volume);
+      await click(p, "edit-ok");
+      await settle(p);
+      const tt2 = await screenOf(p, [4, 0, 12]); // the socket now occupies the centre
+      await p.mouse.click(tt2.x, tt2.y);
+      await p.waitForTimeout(250);
+      await click(p, "act-head-round");
+      await settle(p);
+      const h2 = await mesh(p);
+      check("tête ronde : volume ajouté, hauteur 12 + 10", h2 && h2.volume > h1.volume + 50 && approx(size(h2)[2], 22, 1e-3), h2 && size(h2).join());
+      await click(p, "edit-cancel");
+      await settle(p);
+      // thread on the length of the rod
+      const sd = await screenOf(p, [3.3, -3.7, 5]);
+      await p.mouse.click(sd.x, sd.y);
+      await p.waitForTimeout(250);
+      check("côté de la tige : filet proposé", await p.locator(T("act-thread")).count() === 1);
+      await click(p, "act-thread");
+      await p.waitForFunction(() => !window.__app.computing, null, { timeout: 120000 });
+      const th = await mesh(p);
+      const minor = 5 - 0.61343 * 1.5;
+      check("filet : pas M10 reconnu (1,5 mm)", await p.evaluate(() => { const f = window.__app.doc.features.find((x) => x.kind === "thread"); return !!f && Math.abs(f.pitch - 1.5) < 1e-9; }));
+      check("filet : volume entre l'âme et la tige lisse, étanche", th && th.watertight && th.volume < Math.PI * 5 * 5 * 12 - 1 && th.volume > Math.PI * minor * minor * 12, th && th.volume);
+      await click(p, "edit-ok");
+      await settle(p);
+    }
+
     // ---- robustness: refused operations and broken dependencies
     section("Robustesse : opérations refusées, dépendances cassées");
     await click(p, "menu-btn");

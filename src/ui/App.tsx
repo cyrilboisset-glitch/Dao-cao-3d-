@@ -91,7 +91,7 @@ function Toolbar() {
 
 // ---------------------------------------------------------------------- history --
 
-const KIND_ICON = { shell: ICube, pattern: IList, primitive: ICube, sketch: ISketch, extrude: IExtrude, revolve: IRevolve, hole: IHole, fillet: IFillet, chamfer: IChamfer } as const;
+const KIND_ICON = { thread: IHole, shell: ICube, pattern: IList, primitive: ICube, sketch: ISketch, extrude: IExtrude, revolve: IRevolve, hole: IHole, fillet: IFillet, chamfer: IChamfer } as const;
 
 function HistoryPanel() {
   const app = useApp();

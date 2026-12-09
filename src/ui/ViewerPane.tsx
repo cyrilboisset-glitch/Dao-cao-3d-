@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
-  clearSelection, fitView, requestView, set, setSelection, startChamfer, startFillet, startHole, startShell, openSketch, state, toast,
+  clearSelection, fitView, requestView, set, setSelection, startChamfer, startFillet, startHead, startHole, startShell, startThread, openSketch, state, toast,
   useApp, type MeasureState,
 } from "../app";
 import { Viewer, type PickResult, type SketchLines, type SnapResult } from "./viewer";
 import { tangentChain, angleAt, distance3, sketchPlaneForFace } from "../model/topology";
 import { usedSketches } from "../model/doc";
+import { circleFace, rodFace } from "../model/rodparts";
 import { entityPaths } from "../sketch/entities";
 import type { Vec3 } from "../model/types";
 import { Btn } from "./components";
-import { ICheck, IClose, IChamfer, IFillet, IFit, IHole, ISketch } from "./icons";
+import { ICheck, IClose, IChamfer, ICube, ICylinder, IFillet, IFit, IHole, ISketch } from "./icons";
 
 const fmt1 = (v: number) => (Math.round(v * 100) / 100).toString().replace(".", ",");
 
@@ -150,6 +151,16 @@ export function ViewerPane() {
             <>
               <button role="menuitem" onClick={startFillet} data-testid="act-fillet"><IFillet />Congé</button>
               <button role="menuitem" onClick={startChamfer} data-testid="act-chamfer"><IChamfer />Chanfrein</button>
+            </>
+          )}
+          {faceInfo?.type === "CYLINDRE" && !sel.edges.length && mesh && rodFace(mesh, sel.faces[0]) && (
+            <button role="menuitem" onClick={() => startThread(sel.faces[0])} data-testid="act-thread"><IHole />Filet sur la tige</button>
+          )}
+          {faceInfo?.type === "PLANE" && !sel.edges.length && mesh && circleFace(mesh, sel.faces[0]) && (
+            <>
+              <button role="menuitem" onClick={() => startHead(sel.faces[0], "round")} data-testid="act-head-round"><ICylinder />Tête ronde</button>
+              <button role="menuitem" onClick={() => startHead(sel.faces[0], "hexmale")} data-testid="act-head-hexmale"><ICube />Tête hexagonale mâle</button>
+              <button role="menuitem" onClick={() => startHead(sel.faces[0], "hexfemale")} data-testid="act-head-hexfemale"><IHole />Tête hexagonale femelle</button>
             </>
           )}
           {faceInfo?.type === "PLANE" && !sel.edges.length && (

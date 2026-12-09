@@ -131,6 +131,7 @@ export function featureLabel(f: Feature, doc?: DocumentModel): string {
     case "fillet": return `Congé R${fmt(f.r)}`;
     case "chamfer": return f.d2 !== undefined && f.d2 !== f.d ? `Chanfrein ${fmt(f.d)} × ${fmt(f.d2)}` : `Chanfrein ${fmt(f.d)}`;
     case "shell": return `Coque ${fmt(f.t)}`;
+    case "thread": return `Filet ${fmt(f.pitch)} mm sur Ø${fmt(f.r * 2)}`;
     case "pattern": return f.type === "mirror" ? "Symétrie" : f.type === "circular" ? `Répétition circulaire ×${f.count}` : `Répétition linéaire ×${f.count}`;
   }
   void doc;
@@ -159,7 +160,7 @@ export function serializeProject(doc: DocumentModel): string {
 }
 
 const isVec = (v: unknown, n: number): boolean => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x));
-const KINDS = new Set(["primitive", "sketch", "extrude", "revolve", "hole", "fillet", "chamfer", "pattern", "shell"]);
+const KINDS = new Set(["primitive", "sketch", "extrude", "revolve", "hole", "fillet", "chamfer", "pattern", "shell", "thread"]);
 
 /** Parses and validates an imported project. Throws a French message on any problem. */
 export function parseProject(text: string): DocumentModel {
@@ -189,6 +190,7 @@ export function parseProject(text: string): DocumentModel {
       if (!okC) throw new Error("Les contraintes d'une esquisse du projet sont endommagées.");
     }
     if (f.kind === "shell" && (!Array.isArray(f.faces) || !f.faces.every((r) => isVec(r.point, 3) && isVec(r.normal, 3)))) throw new Error("Une coque du projet est endommagée.");
+    if (f.kind === "thread" && (!isVec(f.point, 3) || !isVec(f.dir, 3) || !["r", "pitch", "length", "offset", "rodLen"].every((k) => Number.isFinite((f as unknown as Record<string, number>)[k])))) throw new Error("Un filetage du projet est endommagé.");
     if (f.kind === "hole" && (!isVec(f.point, 3) || !isVec(f.normal, 3))) throw new Error("Un trou du projet est endommagé.");
     if ((f.kind === "fillet" || f.kind === "chamfer") && (!Array.isArray(f.edges) || !f.edges.every((e) => isVec(e.mid, 3) && Number.isFinite(e.len)))) {
       throw new Error("Une opération du projet est endommagée.");
@@ -238,6 +240,9 @@ export const PARAMS: Record<string, { get: (f: Feature) => number | undefined; s
   d: { get: (f) => (f.kind === "chamfer" ? f.d : undefined), set: (f, v) => (f.kind === "chamfer" ? { ...f, d: v } : f) },
 };
 PARAMS.d2 = { get: (f) => (f.kind === "chamfer" ? f.d2 : undefined), set: (f, v) => (f.kind === "chamfer" ? { ...f, d2: v } : f) };
+PARAMS["thread.pitch"] = { get: (f) => (f.kind === "thread" ? f.pitch : undefined), set: (f, v) => (f.kind === "thread" ? { ...f, pitch: v } : f) };
+PARAMS["thread.length"] = { get: (f) => (f.kind === "thread" ? f.length : undefined), set: (f, v) => (f.kind === "thread" ? { ...f, length: v } : f) };
+PARAMS["thread.offset"] = { get: (f) => (f.kind === "thread" ? f.offset : undefined), set: (f, v) => (f.kind === "thread" ? { ...f, offset: v } : f) };
 PARAMS.t = { get: (f) => (f.kind === "shell" ? f.t : undefined), set: (f, v) => (f.kind === "shell" ? { ...f, t: v } : f) };
 for (const k of ["w", "w2", "d", "h", "pitch"] as const) {
   PARAMS[`p.${k}`] = {
