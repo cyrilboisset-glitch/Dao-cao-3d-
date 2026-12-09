@@ -1451,6 +1451,28 @@ endsolid c`);
       await p.mouse.click(tt.x, tt.y);
       await p.waitForTimeout(250);
       check("face ronde : têtes proposées", await p.locator(T("act-head-hexfemale")).count() === 1 && await p.locator(T("act-head-round")).count() === 1);
+      {
+        // the circular end of a cylinder must offer "Esquisse sur la face", fully inside the viewport, and open a sketch centred on the circle
+        const inView = await p.evaluate(() => {
+          const b = document.querySelector('[data-testid="act-sketch-face"]'); const v = document.querySelector('[data-testid="viewport"]');
+          if (!b || !v) return false;
+          const r = b.getBoundingClientRect(), q = v.getBoundingClientRect();
+          return r.top >= q.top - 1 && r.bottom <= q.bottom + 1 && r.left >= q.left - 1 && r.right <= q.right + 1;
+        });
+        check("extrémité de cylindre : « Esquisse sur la face » visible dans l'écran", inView);
+        await click(p, "act-sketch-face");
+        await p.waitForSelector(T("sketch-editor"));
+        await p.waitForTimeout(400);
+        const pl = await p.evaluate(() => window.__app.sketch && window.__app.sketch.plane);
+        check("esquisse sur l'extrémité du cylindre : plan horizontal à z = 12, origine au centre du cercle", !!pl && Math.abs(pl.origin[2] - 12) < 1e-6 && Math.abs(pl.origin[0]) < 1e-3 && Math.abs(pl.origin[1]) < 1e-3);
+        await click(p, "sketch-cancel");
+        await settle(p);
+        await p.waitForTimeout(600);
+        for (let i = 0; i < 3 && !(await p.locator(T("act-head-hexfemale")).count()); i++) {
+          const t2 = await screenOf(p, [0, 0, 12]);
+          await p.mouse.click(t2.x, t2.y); await p.waitForTimeout(400);
+        }
+      }
       await click(p, "act-head-hexfemale");
       await settle(p);
       const h1 = await mesh(p);

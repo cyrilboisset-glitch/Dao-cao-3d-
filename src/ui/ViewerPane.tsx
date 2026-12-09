@@ -122,7 +122,10 @@ export function ViewerPane() {
     const W = 215;
     let left = x + 14;
     if (left + W > r.width - 8) left = x - 14 - W >= 8 ? x - 14 - W : Math.max(8, r.width - 8 - W);
-    return { left: `${left}px`, top: `${y}px`, transform: `translate(0, ${flipUp ? "-100%" : "0"}) translate(0, ${flipUp ? "-14px" : "14px"})` };
+    // anchor on the side with room and cap the height so a long menu (circular faces have 10 entries) scrolls instead of running off screen
+    return flipUp
+      ? { left: `${left}px`, bottom: `${r.height - y + 14}px`, maxHeight: `${Math.max(120, y - 14 - 8)}px` }
+      : { left: `${left}px`, top: `${y + 14}px`, maxHeight: `${Math.max(120, r.height - y - 14 - 8)}px` };
   }, [app.tapAt]);
 
   const sel = app.selection;
@@ -150,6 +153,12 @@ export function ViewerPane() {
           <div class="ctx-title">
             {sel.edges.length ? `${sel.edges.length} arête${sel.edges.length > 1 ? "s" : ""}` : faceInfo?.type === "PLANE" ? "Face plane" : "Face courbe"}
           </div>
+          {faceInfo?.type === "PLANE" && !sel.edges.length && (
+            <button role="menuitem" onClick={() => {
+              if (!faceInfo.normal || !state.tapPoint) return;
+              openSketch(sketchPlaneForFace(mesh!, sel.faces[0], state.tapPoint));
+            }} data-testid="act-sketch-face"><ISketch />Esquisse sur la face</button>
+          )}
           {(sel.edges.length > 0 || faceInfo) && (
             <>
               <button role="menuitem" onClick={startFillet} data-testid="act-fillet"><IFillet />Congé</button>
@@ -170,10 +179,6 @@ export function ViewerPane() {
             <>
               <button role="menuitem" onClick={() => startHole(sel.faces[0], state.tapPoint)} data-testid="act-hole"><IHole />Trou</button>
               <button role="menuitem" onClick={() => startShell(sel.faces[0])} data-testid="act-shell"><IChamfer />Coque</button>
-              <button role="menuitem" onClick={() => {
-                if (!faceInfo.normal || !state.tapPoint) return;
-                openSketch(sketchPlaneForFace(mesh!, sel.faces[0], state.tapPoint));
-              }} data-testid="act-sketch-face"><ISketch />Esquisse sur la face</button>
             </>
           )}
           <button role="menuitem" class="ghost" onClick={clearSelection} data-testid="act-clear"><IClose />Désélectionner</button>
