@@ -210,3 +210,6 @@ details.more summary { cursor: pointer; color: var(--mut); font-size: 13px; min-
 .feature-list li.off .feature-main span { text-decoration: line-through; }
 .rename-input { flex: 1; min-width: 0; width: auto !important; text-align: left !important; }
 .density-input { width: 84px !important; min-height: 32px !important; }
+
+/* update banner */
+.update-banner { position: fixed; left: 50%; transform: translateX(-50%); bottom: 76px; z-index: 60; display: flex; align-items: center; gap: 10px; background: var(--panel, #16213a); border: 1px solid var(--acc); border-radius: 12px; padding: 8px 8px 8px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.45); max-width: calc(100vw - 24px); font-weight: 600; }

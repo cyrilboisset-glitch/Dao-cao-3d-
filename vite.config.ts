@@ -66,4 +66,5 @@ export default defineConfig({
     chunkSizeWarningLimit: 2000,
   },
   worker: { format: "es" },
+  define: { __BUILD_DATE__: JSON.stringify(new Date().toISOString()) },
 });

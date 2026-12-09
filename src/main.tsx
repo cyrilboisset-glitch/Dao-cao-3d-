@@ -1,6 +1,6 @@
 import { render } from "preact";
 import { App } from "./ui/App";
-import { boot, engine, state } from "./app";
+import { boot, engine, set, state } from "./app";
 import "./styles.css";
 
 render(<App />, document.getElementById("root")!);
@@ -13,5 +13,19 @@ void boot();
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   engine.ready
     .then(() => navigator.serviceWorker.register("./sw.js"))
+    .then((reg) => {
+      // a new worker installing while an old one controls the page = a newer version has been published
+      reg.addEventListener("updatefound", () => {
+        const w = reg.installing;
+        w?.addEventListener("statechange", () => {
+          if ((w.state === "installed" || w.state === "activated") && navigator.serviceWorker.controller) set({ updateReady: true });
+        });
+      });
+      const check = () => { reg.update().catch(() => { /* offline: nothing to check */ }); };
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
+      setInterval(check, 30 * 60 * 1000);
+      window.addEventListener("online", check);
+      (window as unknown as { __checkUpdate: () => void }).__checkUpdate = check; // for automated tests
+    })
     .catch(() => { /* offline mode unavailable, the app still works online */ });
 }

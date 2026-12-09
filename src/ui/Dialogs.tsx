@@ -344,7 +344,7 @@ function HelpDialog() {
           <li>Moteur géométrique : OpenCascade (licence LGPL-2.1) via Replicad.</li>
         </ul>
       </section>
-      <p class="hint"><ICheck size={14} /> Version 1.0 — phase 1.</p>
+      <p class="hint"><ICheck size={14} /> Phase 2 en cours · version du {new Date(__BUILD_DATE__).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}.</p>
     </Sheet>
   );
 }

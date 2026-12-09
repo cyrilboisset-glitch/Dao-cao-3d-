@@ -51,6 +51,8 @@ export interface AppState {
   viewReq: { name: ViewName; tick: number } | null;
   /** The browser offers to install the app (Chrome/Edge "beforeinstallprompt"). */
   canInstall: boolean;
+  /** A newer version has been downloaded and is ready to replace this one. */
+  updateReady: boolean;
 }
 
 export type ViewName = "iso" | "top" | "bottom" | "front" | "back" | "left" | "right";
@@ -65,7 +67,7 @@ export const state: AppState = {
   selection: { faces: [], edges: [] }, tapAt: null, tapPoint: null,
   edit: null, sketch: null, measure: null,
   ortho: false, showHistory: false, dialog: null, toasts: [], saveState: "saved",
-  settings: { ...DEFAULT_SETTINGS }, projects: [], fitTick: 0, viewReq: null, canInstall: false,
+  settings: { ...DEFAULT_SETTINGS }, projects: [], fitTick: 0, viewReq: null, canInstall: false, updateReady: false,
 };
 
 export function set(patch: Partial<AppState>) {
@@ -610,4 +612,12 @@ export function setDensity(density: number | undefined) {
   const { density: _old, ...rest } = state.doc.settings;
   void _old;
   commit({ ...state.doc, settings: density && density > 0 ? { ...rest, density } : rest, updatedAt: Date.now() });
+}
+
+// ------------------------------------------------------------------- updates --
+
+/** Saves the project, then reloads so the new version (already cached by the service worker) takes over. */
+export async function applyUpdate() {
+  await saveNow();
+  location.reload();
 }

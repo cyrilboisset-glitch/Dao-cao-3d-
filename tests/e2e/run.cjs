@@ -1215,6 +1215,20 @@ async function main() {
       check("service worker actif et fichiers mis en cache", true);
       const manifest = await off.evaluate(() => fetch("./manifest.webmanifest").then((r) => r.json()));
       check("manifeste installable (nom, icônes, standalone)", manifest.display === "standalone" && manifest.icons.length >= 3);
+      // a newer version is published: the page notices it and offers the update
+      await off.reload(); // second visit: the page is now controlled by the service worker
+      await off.waitForFunction(() => window.__app && window.__app.engineReady && navigator.serviceWorker.controller && window.__checkUpdate, null, { timeout: 90000 });
+      check("pas de bannière tant qu'il n'y a pas de nouvelle version", await off.locator(T("update-banner")).count() === 0);
+      // simulate a deployment: the served service worker file changes
+      const swPath = path.join(__dirname, "..", "..", "dist", "sw.js");
+      const swOriginal = fs.readFileSync(swPath, "utf8");
+      fs.writeFileSync(swPath, swOriginal + "\n// published " + Date.now() + "\n");
+      await off.evaluate(() => window.__checkUpdate());
+      await off.waitForSelector(T("update-banner"), { timeout: 60000 });
+      check("nouvelle version détectée : bannière « Mettre à jour »", (await off.locator(T("update-banner")).innerText()).includes("Nouvelle version"));
+      await off.click(T("update-later"));
+      check("« Plus tard » masque la bannière", await off.locator(T("update-banner")).count() === 0);
+      fs.writeFileSync(swPath, swOriginal);
       await c4.setOffline(true);
       await off.reload();
       await off.waitForFunction(() => window.__app && window.__app.engineReady, null, { timeout: 90000 });

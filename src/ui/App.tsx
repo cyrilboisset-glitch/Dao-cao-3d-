@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
-  cancelEdit, clearSelection, commitEdit, deleteFeature, editFeature, fitView, moveFeature, redo, renameFeature, setDensity, toggleSuppressed, renameProject, requestView, saveNow, set,
+  cancelEdit, clearSelection, commitEdit, applyUpdate, deleteFeature, editFeature, fitView, moveFeature, redo, renameFeature, setDensity, toggleSuppressed, renameProject, requestView, saveNow, set,
   sketchIsUsed, startExtrude, startRevolve, state, undo, useApp, type ViewName,
 } from "../app";
 import { featureLabel, fmt, moveProblem } from "../model/doc";
@@ -24,6 +24,7 @@ export function App() {
     return (
       <div class="app">
         <SketchEditor key={app.sketch.featureId} />
+        <UpdateBanner />
         <Toasts />
         <Dialogs />
       </div>
@@ -39,6 +40,7 @@ export function App() {
         {busyEdit ? <EditPanel /> : app.showHistory ? <HistoryPanel /> : app.measure ? <MeasurePanel /> : null}
       </main>
       {!busyEdit && <Toolbar />}
+      <UpdateBanner />
       <Toasts />
       <Dialogs />
     </div>
@@ -191,6 +193,18 @@ function MeasurePanel() {
 }
 
 // ----------------------------------------------------------------------- toasts --
+
+function UpdateBanner() {
+  const app = useApp();
+  if (!app.updateReady) return null;
+  return (
+    <div class="update-banner" role="status" data-testid="update-banner">
+      <span>Nouvelle version disponible</span>
+      <Btn primary onClick={() => void applyUpdate()} testId="update-now">Mettre à jour</Btn>
+      <button class="icon-btn" onClick={() => set({ updateReady: false })} aria-label="Plus tard" data-testid="update-later"><IClose size={18} /></button>
+    </div>
+  );
+}
 
 function Toasts() {
   const app = useApp();
