@@ -13,9 +13,11 @@ export interface UserSettings {
   lastFilamentId: string | null;
   customFilaments: FilamentProfile[];
   stlTolerance: number;
+  /** Per filament id: user-typed clearances in mm ("pass" = screw clearance hole, "tap" = tapped-hole correction). Never pre-filled. */
+  clearances: Record<string, Record<string, number>>;
 }
 export const DEFAULT_SETTINGS: UserSettings = {
-  lastProjectId: null, favorites: DEFAULT_FAVORITES, lastFilamentId: null, customFilaments: [], stlTolerance: 0.05,
+  lastProjectId: null, favorites: DEFAULT_FAVORITES, lastFilamentId: null, customFilaments: [], stlTolerance: 0.05, clearances: {},
 };
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;

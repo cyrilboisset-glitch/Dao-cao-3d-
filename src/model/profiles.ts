@@ -57,6 +57,19 @@ export const DEFAULT_FILAMENT_ID = "pla";
 export const DEFAULT_PRINTER_ID = "elegoo-cc2";
 
 /** ISO metric coarse pitches (mm), as specified for this project. For phase 2 (threads). */
+/**
+ * Screw preset diameters. Pitches: ISO metric coarse (stored above). Tapped hole = nominal − pitch (the usual
+ * workshop tap-drill rule: M3 → 2.5, M4 → 3.3, M5 → 4.2, M6 → 5.0, M8 → 6.75, M10 → 8.5, M12 → 10.25).
+ * Clearances are NOT invented: they are typed per filament by the user (settings) and default to 0.
+ */
+export function screwHoleDiameter(size: string, kind: "pass" | "tap", clearance = 0): number | null {
+  const pitch = METRIC_COARSE_PITCH[size];
+  if (pitch === undefined) return null;
+  const nominal = Number(size.slice(1));
+  const d = kind === "tap" ? nominal - pitch : nominal;
+  return Math.round((d + clearance) * 1000) / 1000;
+}
+
 export const METRIC_COARSE_PITCH: Record<string, number> = {
   M3: 0.5,
   M4: 0.7,

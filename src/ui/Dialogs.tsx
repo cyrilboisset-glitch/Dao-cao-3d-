@@ -306,9 +306,26 @@ function SettingsDialog() {
           <input class="search grow" placeholder="Autre filament (nom)" value={customName} onInput={(e) => setCustomName((e.target as HTMLInputElement).value)} data-testid="filament-custom-name" aria-label="Nom d'un filament personnalisé" />
           <Btn onClick={addCustom} testId="filament-add"><IPlus size={18} />Ajouter</Btn>
         </div>
+        <h3>Jeux pour ce filament</h3>
         <p class="hint" data-testid="clearance-note">
-          Les jeux de fonctionnement (filetages, charnières, glissières) dépendront du filament et seront réglables en phase 2. Aucune valeur n'est inventée ici : ce seront des points de départ à corriger avec une pièce d'essai imprimée.
+          Aucune valeur n'est inventée : les jeux restent à 0 tant que vous n'avez pas imprimé une pièce d'essai. Saisissez ici ce que votre test donne ; ils s'ajoutent au diamètre quand vous choisissez une vis M3…M12 dans un trou.
         </p>
+        <div class="row wrap">
+          {([["pass", "Jeu de passage (mm)"], ["tap", "Correction taraudage (mm)"]] as const).map(([k, label]) => (
+            <label class="clearance" key={k}>
+              <span>{label}</span>
+              <input type="text" inputMode="decimal" placeholder="0" data-testid={`clearance-${k}`} aria-label={label}
+                defaultValue={app.settings.clearances[current]?.[k] ? String(app.settings.clearances[current][k]).replace(".", ",") : ""}
+                onBlur={(e) => {
+                  const t = (e.target as HTMLInputElement).value.trim().replace(",", ".");
+                  const v = t === "" ? 0 : Number(t);
+                  if (!Number.isFinite(v) || v < -1 || v > 2) { toast("Valeur entre −1 et 2 mm.", "error"); return; }
+                  const clearances = { ...app.settings.clearances, [current]: { ...(app.settings.clearances[current] ?? {}), [k]: v } };
+                  void saveSettings({ clearances }).then((s) => set({ settings: s }));
+                }} />
+            </label>
+          ))}
+        </div>
       </section>
     </Sheet>
   );

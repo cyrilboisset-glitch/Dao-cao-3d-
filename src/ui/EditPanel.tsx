@@ -6,6 +6,7 @@ import {
 import type {
   BoolMode, ChamferFeature, PatternFeature, ShellFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, PrimitiveFeature, RevolveFeature, Vec3,
 } from "../model/types";
+import { METRIC_COARSE_PITCH, screwHoleDiameter } from "../model/profiles";
 import { MODE_LABEL, SHAPE_LABEL, featureLabel, planeFromFace } from "../model/doc";
 import { Btn, ParamField, Segmented, Toggle } from "./components";
 import { ICheck, IClose, ITrash, IWarn } from "./icons";
@@ -164,9 +165,22 @@ function HoleForm({ f, upd }: { f: HoleFeature; upd: Upd }) {
     <>
       <Segmented label="Type" value={f.type} options={[{ value: "simple", label: "Simple" }, { value: "cbore", label: "Lamé" }, { value: "csink", label: "Fraisé" }]} onChange={(type) => upd({ ...f, type })} testId="hole-type" />
       <ParamField label="Diamètre" value={f.dia} min={0.5} max={30} step={0.1} unit="mm" testId="p-dia" bind={{ id: f.id, key: "dia" }}
-        onLive={(x) => upd({ ...f, dia: x }, true)} onCommit={(x) => upd({ ...f, dia: x })} />
+        onLive={(x) => upd({ ...f, dia: x, thread: undefined }, true)} onCommit={(x) => upd({ ...f, dia: x, thread: undefined })} />
+      <div class="seg-label">Vis métrique (pas gros ISO)</div>
+      <div class="chips" aria-label="Vis métriques" data-testid="screw-chips">
+        {(["pass", "tap"] as const).map((kind) => (
+          <div class="chip-group" key={kind}>
+            <span class="chip-label">{kind === "pass" ? "Passage" : "Taraudage"}</span>
+            {Object.keys(METRIC_COARSE_PITCH).map((size) => (
+              <button key={size} type="button" class={`chip${f.thread?.size === size && f.thread.kind === kind ? " on" : ""}`} data-testid={`screw-${kind}-${size}`}
+                onClick={() => { const d = screwHoleDiameter(size, kind, state.settings.clearances[state.doc.settings.filamentId]?.[kind] ?? 0); if (d) upd({ ...f, dia: d, thread: { size, kind } }); }}>{size}</button>
+            ))}
+          </div>
+        ))}
+      </div>
+      {f.thread && <div class="hint" data-testid="screw-note">{f.thread.kind === "tap" ? `Taraudage ${f.thread.size} : trou de ${String(f.dia).replace(".", ",")} mm (diamètre nominal − pas${(state.settings.clearances[state.doc.settings.filamentId]?.tap ?? 0) ? " + votre jeu" : ""}).` : `Passage ${f.thread.size} : trou de ${String(f.dia).replace(".", ",")} mm${(state.settings.clearances[state.doc.settings.filamentId]?.pass ?? 0) ? " (jeu inclus)" : " (sans jeu : réglez-le dans Filament et imprimante)"}.`}</div>}
       <div class="chips" aria-label="Diamètres courants">
-        {[3, 3.4, 4, 5, 6, 8, 10].map((d) => <button key={d} type="button" class={`chip${f.dia === d ? " on" : ""}`} onClick={() => upd({ ...f, dia: d })}>Ø{String(d).replace(".", ",")}</button>)}
+        {[3, 3.4, 4, 5, 6, 8, 10].map((d) => <button key={d} type="button" class={`chip${f.dia === d ? " on" : ""}`} onClick={() => upd({ ...f, dia: d, thread: undefined })}>Ø{String(d).replace(".", ",")}</button>)}
       </div>
       <Toggle label="Trou traversant" on={f.depth === null} onChange={(t) => upd({ ...f, depth: t ? null : 10 })} testId="through" />
       {f.depth !== null && (

@@ -1120,6 +1120,42 @@ async function main() {
     await click(p, "edit-ok");
     await settle(p);
 
+    // ---- screw presets and clearances
+    section("Trous pour vis métriques");
+    await click(p, "menu-btn");
+    await click(p, "menu-projects");
+    await click(p, "project-new");
+    await settle(p);
+    await click(p, "tool-shapes");
+    await click(p, "shape-box");
+    await settle(p);
+    await setParam(p, "p-w", 40); await setParam(p, "p-d", 30); await setParam(p, "p-h", 20);
+    await click(p, "edit-ok");
+    await settle(p);
+    await click(p, "menu-btn");
+    await click(p, "menu-settings");
+    await p.fill(T("clearance-pass"), "0,2");
+    await p.locator(T("clearance-pass")).blur();
+    await p.waitForTimeout(200);
+    await p.keyboard.press("Escape");
+    const screwTap = await screenOf(p, [5, 5, 20]);
+    await p.mouse.click(screwTap.x, screwTap.y);
+    await p.waitForTimeout(250);
+    await click(p, "act-hole");
+    await settle(p);
+    await click(p, "screw-tap-M5");
+    await settle(p);
+    const screwMesh = await mesh(p);
+    check("taraudage M5 : trou de 4,2 mm (5 − pas 0,8)", await p.evaluate(() => window.__app.doc.features[1].dia) === 4.2 && screwMesh && screwMesh.watertight);
+    await click(p, "screw-pass-M5");
+    await settle(p);
+    check("passage M5 avec jeu saisi 0,2 : trou de 5,2 mm", await p.evaluate(() => window.__app.doc.features[1].dia) === 5.2);
+    check("l'étiquette indique la vis", (await p.locator(T("screw-note")).innerText()).includes("M5"));
+    await setParam(p, "p-dia", 4.5);
+    check("changer le diamètre à la main retire l'étiquette vis", await p.evaluate(() => window.__app.doc.features[1].thread === undefined));
+    await click(p, "edit-ok");
+    await settle(p);
+
     // ---- robustness: refused operations and broken dependencies
     section("Robustesse : opérations refusées, dépendances cassées");
     await click(p, "menu-btn");

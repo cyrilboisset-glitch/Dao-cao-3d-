@@ -98,3 +98,17 @@ describe("operation order", () => {
     expect(moveProblem(doc, "zz", 0)).not.toBeNull();
   });
 });
+
+import { screwHoleDiameter } from "../src/model/profiles";
+describe("screw presets", () => {
+  it("tapped = nominal − coarse pitch, passage = nominal, clearance added", () => {
+    expect(screwHoleDiameter("M3", "tap")).toBe(2.5);
+    expect(screwHoleDiameter("M4", "tap")).toBe(3.3);
+    expect(screwHoleDiameter("M5", "tap")).toBe(4.2);
+    expect(screwHoleDiameter("M6", "tap")).toBe(5);
+    expect(screwHoleDiameter("M8", "tap")).toBe(6.75);
+    expect(screwHoleDiameter("M5", "pass")).toBe(5);
+    expect(screwHoleDiameter("M5", "pass", 0.2)).toBe(5.2);
+    expect(screwHoleDiameter("M7", "pass")).toBeNull();
+  });
+});

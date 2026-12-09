@@ -124,7 +124,7 @@ export function featureLabel(f: Feature, doc?: DocumentModel): string {
     case "sketch": return "Esquisse";
     case "extrude": return f.mode === "cut" ? "Extrusion (enlever)" : f.mode === "intersect" ? "Extrusion (intersection)" : "Extrusion";
     case "revolve": return "Révolution";
-    case "hole": return f.type === "cbore" ? "Trou lamé" : f.type === "csink" ? "Trou fraisé" : "Trou";
+    case "hole": return f.thread ? `Trou ${f.thread.size} (${f.thread.kind === "tap" ? "taraudage" : "passage"})` : f.type === "cbore" ? "Trou lamé" : f.type === "csink" ? "Trou fraisé" : "Trou";
     case "fillet": return `Congé R${fmt(f.r)}`;
     case "chamfer": return `Chanfrein ${fmt(f.d)}`;
     case "shell": return `Coque ${fmt(f.t)}`;

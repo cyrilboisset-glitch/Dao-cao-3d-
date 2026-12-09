@@ -109,6 +109,8 @@ export interface HoleFeature extends FeatureBase {
   /** Counterbore diameter / depth, or countersink diameter (90° included angle). */
   cbDia: number;
   cbDepth: number;
+  /** Set when the diameter came from a metric screw preset (label only: the diameter itself is stored in `dia`). */
+  thread?: { size: string; kind: "pass" | "tap" };
 }
 
 export interface FilletFeature extends FeatureBase {
