@@ -19,7 +19,7 @@ import { boreFace, boreTapFeature, circleFace, headFeature, rodFace, threadFeatu
 import * as storage from "./storage";
 import { DEFAULT_SETTINGS, type ProjectSummary, type UserSettings } from "./storage";
 
-export interface Selection { faces: number[]; edges: number[] }
+export interface Selection { faces: number[]; edges: number[]; /** A sketch drawn on a plane and not yet extruded. */ sketch?: string }
 export interface EditSession { featureId: string; isNew: boolean; base: DocumentModel }
 export interface SketchSession { featureId: string; isNew: boolean; base: DocumentModel; plane: PlaneDef }
 export interface MeasureState { mode: "distance" | "angle" | "box"; points: Vec3[] }
@@ -171,7 +171,7 @@ export function redo() {
 // ---------------------------------------------------------------- selection --
 
 export function clearSelection() {
-  if (state.selection.faces.length || state.selection.edges.length || state.tapAt) set({ selection: { faces: [], edges: [] }, tapAt: null });
+  if (state.selection.faces.length || state.selection.edges.length || state.selection.sketch || state.tapAt) set({ selection: { faces: [], edges: [] }, tapAt: null });
 }
 export function setSelection(sel: Selection, tapAt: AppState["tapAt"], tapPoint: Vec3 | null = null) {
   set({ selection: sel, tapAt, tapPoint });

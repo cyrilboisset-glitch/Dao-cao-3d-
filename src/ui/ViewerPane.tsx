@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
-  clearSelection, fitView, requestView, set, setSelection, startChamfer, startFillet, startHead, startHole, startBoreTap, startShell, startText, startTexture, startThread, openSketch, state, toast,
+  clearSelection, fitView, requestView, set, setSelection, startChamfer, startExtrude, startFillet, startRevolve, startHead, startHole, startBoreTap, startShell, startText, startTexture, startThread, openSketch, state, toast,
   useApp, type MeasureState,
 } from "../app";
 import { Viewer, type PickResult, type SketchLines, type SnapResult } from "./viewer";
@@ -8,10 +8,11 @@ import { tangentChain, angleAt, distance3, hasCircleOutline, sketchPlaneForFace 
 import { usedSketches } from "../model/doc";
 import { boreFace, circleFace, rodFace, roundFaceCentre } from "../model/rodparts";
 import { entityPaths } from "../sketch/entities";
-import type { Vec3 } from "../model/types";
+import type { Feature, Vec3 } from "../model/types";
+import { analyzeProfile } from "../sketch/profile";
 import { Btn } from "./components";
 import { textTriangles } from "../model/textface";
-import { ICheck, IClose, IChamfer, ICube, ICylinder, IFillet, IFit, IGrid, IHole, ISketch, IText } from "./icons";
+import { ICheck, IClose, IChamfer, ICube, IExtrude, IRevolve, ICylinder, IFillet, IFit, IGrid, IHole, ISketch, IText } from "./icons";
 
 const fmt1 = (v: number) => (Math.round(v * 100) / 100).toString().replace(".", ",");
 
@@ -85,7 +86,7 @@ export function ViewerPane() {
       .filter((f) => f.kind === "sketch" && f.entities.length && !used.has(f.id))
       .map((f) => {
         const sk = f as Extract<typeof f, { kind: "sketch" }>;
-        return { plane: sk.plane, paths: sk.entities.flatMap((e) => entityPaths(e).map((p) => (p.closed ? [...p.pts, p.pts[0]] : p.pts))), active: false };
+        return { id: sk.id, plane: sk.plane, paths: sk.entities.flatMap((e) => entityPaths(e).map((p) => (p.closed ? [...p.pts, p.pts[0]] : p.pts))), active: false };
       });
   }, [app.doc]);
   useEffect(() => { viewer.current?.setSketches(app.sketch ? [] : sketches); }, [sketches, app.sketch]);
@@ -139,7 +140,10 @@ export function ViewerPane() {
   const sel = app.selection;
   const mesh = app.result?.mesh;
   const faceInfo = sel.faces.length && mesh ? mesh.faces[sel.faces[0]] : null;
-  const showMenu = !!menuStyle && !app.edit && !app.sketch && !app.measure && (sel.faces.length > 0 || sel.edges.length > 0);
+  const showMenu = !!menuStyle && !app.edit && !app.sketch && !app.measure && (sel.faces.length > 0 || sel.edges.length > 0 || !!sel.sketch);
+  const selSketch = sel.sketch ? app.doc.features.find((f): f is Extract<Feature, { kind: "sketch" }> => f.id === sel.sketch && f.kind === "sketch") : undefined;
+  const sketchLoops = selSketch ? analyzeProfile(selSketch.entities).loops.length : 0;
+  const hasSolid = app.doc.features.some((f) => f.kind !== "sketch" && !f.suppressed);
 
   return (
     <div class="viewport" ref={host} data-testid="viewport">
@@ -158,9 +162,18 @@ export function ViewerPane() {
       {app.computing && <div class="busy" aria-live="polite" data-testid="busy">Calcul…</div>}
       {showMenu && menuStyle && (
         <div class="ctx-menu" style={menuStyle} role="menu" data-testid="context-menu">
-          <div class="ctx-title">
+          {selSketch && (
+            <>
+              <div class="ctx-title" data-testid="ctx-sketch-title">Esquisse · {sketchLoops} contour{sketchLoops > 1 ? "s" : ""} fermé{sketchLoops > 1 ? "s" : ""}</div>
+              <button role="menuitem" onClick={() => startExtrude(selSketch.id)} disabled={!sketchLoops} title={sketchLoops ? "" : "Aucun contour fermé à extruder"} data-testid="act-sketch-extrude"><IExtrude />Extruder</button>
+              {hasSolid && <button role="menuitem" onClick={() => startExtrude(selSketch.id, "cut")} disabled={!sketchLoops} data-testid="act-sketch-cut"><IExtrude />Extruder (enlever)</button>}
+              <button role="menuitem" onClick={() => startRevolve(selSketch.id)} disabled={!sketchLoops} data-testid="act-sketch-revolve"><IRevolve />Révolution</button>
+              <button role="menuitem" onClick={() => openSketch(selSketch.plane, selSketch.id)} data-testid="act-sketch-edit"><ISketch />Modifier l'esquisse</button>
+            </>
+          )}
+          {!selSketch && <div class="ctx-title">
             {sel.edges.length ? `${sel.edges.length} arête${sel.edges.length > 1 ? "s" : ""}` : faceInfo?.type === "PLANE" ? "Face plane" : "Face courbe"}
-          </div>
+          </div>}
           {faceInfo?.type === "PLANE" && !sel.edges.length && (
             <button role="menuitem" onClick={() => {
               if (!faceInfo.normal || !state.tapPoint) return;
@@ -211,6 +224,11 @@ export function ViewerPane() {
 
 function handleTap(pick: PickResult, screen: { x: number; y: number }, additive: boolean) {
   if (state.edit || state.sketch || state.measure) return;
+  if (pick.sketch) {
+    // a drawing made on a plane: select it so that it can be extruded straight away
+    if (state.selection.sketch === pick.sketch) return clearSelection();
+    return setSelection({ faces: [], edges: [], sketch: pick.sketch }, screen, pick.point);
+  }
   const mesh = state.result?.mesh;
   if (!mesh || !mesh.faces.length) return; // draft mesh: no topology yet
   if (pick.edge !== null) {

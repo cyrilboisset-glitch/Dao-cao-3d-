@@ -14,6 +14,8 @@ export interface PickResult {
   edge: number | null;
   /** Point on the surface under the pointer (null if nothing hit). */
   point: Vec3 | null;
+  /** Id of the (not yet extruded) sketch whose outline, or inside, is under the pointer. */
+  sketch?: string | null;
 }
 
 export interface SnapResult {
@@ -27,7 +29,7 @@ export interface ViewerHandlers {
   onMeasureTap: (snap: SnapResult | null) => void;
 }
 
-export interface SketchLines { plane: PlaneDef; paths: Vec2[][]; active: boolean }
+export interface SketchLines { id?: string; plane: PlaneDef; paths: Vec2[][]; active: boolean }
 
 const PART_COLOR = 0xb9c6dc;
 const TEXT_COLOR = 0xe8903c;
@@ -61,6 +63,8 @@ export class Viewer {
   private labels: { pos: THREE.Vector3; el: HTMLDivElement }[] = [];
   private lineMaterials: LineMaterial[] = [];
   private tintMesh: THREE.Mesh | null = null;
+  private sketchData: SketchLines[] = [];
+  private selSketch: LineSegments2 | null = null;
   private raycaster = new THREE.Raycaster();
   private target = new THREE.Vector3(0, 0, 10);
   private radius = 60;
@@ -462,7 +466,16 @@ export class Viewer {
     return l;
   }
 
-  setSelection(sel: { faces: number[]; edges: number[] }) {
+  setSelection(sel: { faces: number[]; edges: number[]; sketch?: string }) {
+    if (this.selSketch) {
+      this.scene.remove(this.selSketch); this.selSketch.geometry.dispose();
+      this.lineMaterials = this.lineMaterials.filter((m) => m !== this.selSketch!.material); (this.selSketch.material as LineMaterial).dispose();
+      this.selSketch = null;
+    }
+    if (sel.sketch) {
+      this.selSketch = this.sketchOverlay(sel.sketch);
+      if (this.selSketch) this.scene.add(this.selSketch);
+    }
     for (const o of [this.selFace, this.selEdges]) if (o) { this.scene.remove(o); o.geometry.dispose(); }
     if (this.selEdges) { this.lineMaterials = this.lineMaterials.filter((m) => m !== this.selEdges!.material); (this.selEdges.material as LineMaterial).dispose(); }
     this.selFace = this.selEdges = null;
@@ -497,6 +510,7 @@ export class Viewer {
   // ----------------------------------------------------------- 3D sketches --
 
   setSketches(sketches: SketchLines[]) {
+    this.sketchData = sketches;
     this.sketchGroup.traverse((o) => {
       if (o instanceof THREE.LineSegments) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
     });
@@ -625,7 +639,101 @@ export class Viewer {
       face: hit && hit.face >= 0 ? hit.face : null,
       edge,
       point: hit ? [hit.point.x, hit.point.y, hit.point.z] : null,
+      sketch: this.pickSketch(clientX, clientY, hit ? hit.dist : Infinity),
     };
+  }
+
+  private sketchBasis(s: SketchLines) {
+    const o = new THREE.Vector3(...s.plane.origin);
+    const x = new THREE.Vector3(...s.plane.xDir).normalize();
+    const n = new THREE.Vector3(...s.plane.normal).normalize();
+    const y = new THREE.Vector3().crossVectors(n, x);
+    return { o, x, y, n };
+  }
+
+  /**
+   * Sketch under a screen position: its outline within `px` pixels (always wins, the lines are drawn on top),
+   * or its inside when the sketch floats in front of the part (or there is no part under the pointer).
+   */
+  pickSketch(clientX: number, clientY: number, hitDist: number, px = 14): string | null {
+    if (!this.sketchData.length) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const sx = clientX - rect.left, sy = clientY - rect.top;
+    const v = new THREE.Vector3();
+    const scr = (p: THREE.Vector3): [number, number, number] => {
+      v.copy(p).project(this.camera);
+      return [((v.x + 1) / 2) * rect.width, ((1 - v.y) / 2) * rect.height, v.z];
+    };
+    let best: { id: string; d: number } | null = null;
+    for (const s of this.sketchData) {
+      if (!s.id) continue;
+      const { o, x, y } = this.sketchBasis(s);
+      for (const path of s.paths) {
+        let prev: [number, number, number] | null = null;
+        for (const q of path) {
+          const w = o.clone().addScaledVector(x, q[0]).addScaledVector(y, q[1]);
+          const a = scr(w);
+          if (prev && !(prev[2] > 1 && a[2] > 1)) {
+            const abx = a[0] - prev[0], aby = a[1] - prev[1], l2 = abx * abx + aby * aby;
+            const t = l2 < 1e-9 ? 0 : Math.max(0, Math.min(1, ((sx - prev[0]) * abx + (sy - prev[1]) * aby) / l2));
+            const d = Math.hypot(sx - (prev[0] + abx * t), sy - (prev[1] + aby * t));
+            if (d < px && (!best || d < best.d)) best = { id: s.id, d };
+          }
+          prev = a;
+        }
+      }
+    }
+    if (best) return best.id;
+    // inside a closed outline: ray / sketch plane, then point in polygon
+    this.raycaster.setFromCamera(this.ndc(clientX, clientY), this.camera);
+    const ray = this.raycaster.ray;
+    for (const s of this.sketchData) {
+      if (!s.id) continue;
+      const { o, x, y, n } = this.sketchBasis(s);
+      const den = ray.direction.dot(n);
+      if (Math.abs(den) < 1e-6) continue;
+      const dist = o.clone().sub(ray.origin).dot(n) / den;
+      if (dist < 0) continue;
+      if (hitDist !== Infinity && dist > hitDist - 0.02) continue; // behind or on the part surface: the face wins
+      const p = ray.origin.clone().addScaledVector(ray.direction, dist).sub(o);
+      const u = p.dot(x), w = p.dot(y);
+      for (const path of s.paths) {
+        if (path.length < 4) continue;
+        const f = path[0], l = path[path.length - 1];
+        if (Math.hypot(f[0] - l[0], f[1] - l[1]) > 1e-6) continue; // open path
+        let inside = false;
+        for (let i = 0, j = path.length - 1; i < path.length; j = i++) {
+          const [xi, yi] = path[i], [xj, yj] = path[j];
+          if ((yi > w) !== (yj > w) && u < ((xj - xi) * (w - yi)) / (yj - yi) + xi) inside = !inside;
+        }
+        if (inside) return s.id;
+      }
+    }
+    return null;
+  }
+
+  private sketchOverlay(id: string): LineSegments2 | null {
+    const s = this.sketchData.find((k) => k.id === id);
+    if (!s) return null;
+    const { o, x, y } = this.sketchBasis(s);
+    const pts: number[] = [];
+    for (const path of s.paths) {
+      for (let i = 0; i + 1 < path.length; i++) {
+        for (const q of [path[i], path[i + 1]]) {
+          const w = o.clone().addScaledVector(x, q[0]).addScaledVector(y, q[1]);
+          pts.push(w.x, w.y, w.z);
+        }
+      }
+    }
+    if (!pts.length) return null;
+    const g = new LineSegmentsGeometry();
+    g.setPositions(pts);
+    const mat = new LineMaterial({ color: SEL_COLOR, linewidth: 5, worldUnits: false, depthTest: false, transparent: true });
+    mat.resolution.set(this.host.clientWidth, this.host.clientHeight);
+    this.lineMaterials.push(mat);
+    const l = new LineSegments2(g, mat);
+    l.renderOrder = 12;
+    return l;
   }
 
   private nearestEdge(sx: number, sy: number, w: number, h: number, px: number, hitDist: number) {
@@ -736,7 +844,7 @@ export class Viewer {
       this.hoverRaf = 0;
       if (this.disposed) return;
       const p = this.pick(clientX, clientY, 8);
-      this.setHover(p.edge === null ? p.face : null, p.edge);
+      this.setHover(p.sketch ? null : p.edge === null ? p.face : null, p.sketch ? null : p.edge);
     });
   };
 

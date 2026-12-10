@@ -1803,6 +1803,48 @@ endsolid c`);
       await p.keyboard.press("Escape"); await settle(p);
     }
 
+    section("Sélectionner un dessin dans la vue 3D et l'extruder");
+    {
+      await click(p, "menu-btn");
+      await click(p, "menu-new-project");
+      await settle(p);
+      await click(p, "tool-sketch"); await click(p, "plane-top");
+      await p.waitForSelector(T("sketch-editor")); await p.waitForTimeout(500);
+      await click(p, "tool-circle");
+      const cvs = await p.locator(T("sketch-canvas")).boundingBox();
+      await p.mouse.click(cvs.x + cvs.width * 0.5, cvs.y + cvs.height * 0.5);
+      await p.mouse.click(cvs.x + cvs.width * 0.5 + 40, cvs.y + cvs.height * 0.5);
+      await p.waitForTimeout(250);
+      await click(p, "tool-select");
+      await click(p, "sketch-done"); await settle(p);
+      if (await p.locator(T("edit-panel")).count()) { await click(p, "edit-cancel"); await settle(p); }
+      const sk = await p.evaluate(() => { const f = window.__app.doc.features.find((x) => x.kind === "sketch"); return f ? { plane: f.plane, c: f.entities[0] } : null; });
+      check("le dessin (cercle) existe, sans extrusion", !!sk && sk.c.type === "circle" && !(await p.evaluate(() => window.__app.doc.features.some((x) => x.kind === "extrude"))));
+      const nrm = sk.plane.normal, xd = sk.plane.xDir;
+      const yd = [nrm[1] * xd[2] - nrm[2] * xd[1], nrm[2] * xd[0] - nrm[0] * xd[2], nrm[0] * xd[1] - nrm[1] * xd[0]];
+      const world = (u, v) => [0, 1, 2].map((i) => sk.plane.origin[i] + xd[i] * u + yd[i] * v);
+      // inside the circle (no part yet): selects the drawing
+      const inside = await screenOf(p, world(sk.c.c[0], sk.c.c[1]));
+      await p.mouse.click(inside.x, inside.y); await p.waitForTimeout(300);
+      check("toucher l'intérieur du cercle le sélectionne et propose Extruder", await p.locator(T("act-sketch-extrude")).count() === 1 && /1 contour/.test(await p.locator(T("ctx-sketch-title")).innerText()));
+      check("rien d'autre que les actions du dessin (pas de congé ni de trou)", await p.locator(T("act-fillet")).count() === 0 && await p.locator(T("act-hole")).count() === 0);
+      await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+      check("Échap désélectionne", await p.locator(T("context-menu")).count() === 0);
+      // on the outline
+      const edge = await screenOf(p, world(sk.c.c[0] + sk.c.r, sk.c.c[1]));
+      await p.mouse.click(edge.x, edge.y); await p.waitForTimeout(300);
+      check("toucher le contour du cercle le sélectionne aussi", await p.locator(T("act-sketch-extrude")).count() === 1);
+      check("sélection de l'esquisse dans l'état de l'application", await p.evaluate(() => !!window.__app.selection.sketch));
+      await click(p, "act-sketch-extrude"); await settle(p);
+      check("Extruder ouvre le réglage d'extrusion sur ce dessin", await p.locator(T("edit-panel")).count() === 1);
+      await setParam(p, "p-dist", 8);
+      const ex = await mesh(p);
+      const expected = Math.PI * sk.c.r * sk.c.r * 8;
+      check("le cercle est extrudé de 8 mm (volume du cylindre)", ex && ex.watertight && approx(ex.volume, expected, 0.01), `${ex && ex.volume} vs ${expected}`);
+      await click(p, "edit-ok"); await settle(p);
+      check("après l'extrusion le dessin n'est plus proposé", !(await p.evaluate(() => window.__app.selection.sketch)));
+    }
+
     section("Glossaire et tutoriels");
     {
       await click(p, "menu-btn");
