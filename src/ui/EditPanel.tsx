@@ -8,7 +8,7 @@ import type {
 } from "../model/types";
 import { screwHoleDiameter } from "../model/profiles";
 import { holeThreadInfo, tappedHoles } from "../model/pairing";
-import { EXTERNAL_POSITIONS, INTERNAL_POSITIONS, THREAD_PROFILES, THREAD_SPECS, externalShift, internalShift, isoDeviation, specsForDiameter, typedClearance, threadSpec, type ThreadProfile } from "../model/threads";
+import { threadPrintAdvice, EXTERNAL_POSITIONS, INTERNAL_POSITIONS, THREAD_PROFILES, THREAD_SPECS, externalShift, internalShift, isoDeviation, specsForDiameter, typedClearance, threadSpec, type ThreadProfile } from "../model/threads";
 import { MODE_LABEL, SHAPE_LABEL, featureLabel, planeFromFace } from "../model/doc";
 import { Btn, ParamField, Segmented, Toggle } from "./components";
 import { ICheck, IClose, IHelp, ITrash, IWarn } from "./icons";
@@ -114,6 +114,7 @@ function PrimitiveForm({ f, upd, modeOptions }: { f: PrimitiveFeature; upd: Upd;
       {f.shape === "trapezoid" && <>{dim("w", "Largeur du bas", 100)}{dim("w2", "Largeur du haut", 100)}{dim("d", "Longueur (Y)", 150)}{dim("h", "Hauteur", 100)}</>}
       {f.shape === "screw" && <>{dim("r", "Diamètre nominal", 30, { scale: 2 })}{dim("pitch", "Pas", 5, { min: 0.1 })}{dim("h", "Longueur", 100)}
         <div class="hint" data-testid="screw-rod-note">Filet ISO 60° taillé en hélice (pas gros ISO : voir les puces du trou). Calcul de quelques secondes.</div>
+        <PrintHint profile="iso" pitch={f.p.pitch} />
         <FitBox fit={f.fit} pitch={f.p.pitch ?? 1} D={(f.p.r ?? 2.5) * 2} onChange={(fit) => upd({ ...f, fit })} testId="screw-fit" /></>}
       {f.shape === "cone" && <>{dim("r", "Diamètre de la base", 80, { scale: 2, min: 0 })}{dim("r2", "Diamètre du haut (0 = pointe)", 80, { scale: 2, min: 0 })}{dim("h", "Hauteur", 100)}</>}
       {(f.shape === "cylinder" || f.shape === "cone" || f.shape === "prism" || f.shape === "screw") && (
@@ -170,6 +171,7 @@ function BoreTapForm({ f, upd }: { f: HoleFeature; upd: Upd }) {
   const info = holeThreadInfo(f);
   return (
     <>
+      <PrintHint profile={f.thread?.profile} pitch={f.thread?.pitch} />
       <div class="hint" data-testid="bore-note">Trou existant de Ø{String(f.dia).replace(".", ",")} mm, {f.depth === null ? "traversant" : `profond de ${String(f.depth).replace(".", ",")} mm`}. Rien n'est percé : seul le filet est taillé vers l'extérieur, jusqu'à Ø{String(Math.round((f.dia + (t.pitch ?? 1)) * 1000) / 1000).replace(".", ",")} mm (le diamètre qu'aura la tige). Le calcul prend plusieurs secondes ; un trou traversant est fileté sur toute l'épaisseur de la pièce.</div>
       <Segmented label="Profil du filet" value={t.profile ?? "iso"} options={(Object.keys(THREAD_PROFILES) as ThreadProfile[]).map((v) => ({ value: v, label: THREAD_PROFILES[v].label }))}
         onChange={(profile) => upd({ ...f, thread: { ...t, profile } })} testId="hole-profile" />
@@ -217,6 +219,7 @@ function PlainHoleForm({ f, upd }: { f: HoleFeature; upd: Upd }) {
           </div>
         ))}
       </div>
+      {f.thread && f.thread.size !== "custom" && f.thread.kind === "tap" && f.thread.helical && (() => { const i = holeThreadInfo(f); return i ? <PrintHint profile={i.profile} pitch={i.pitch} /> : null; })()}
       {f.thread && f.thread.size !== "custom" && <div class="hint" data-testid="screw-note">{f.thread.kind === "tap" ? `Taraudage ${f.thread.size} : trou de ${String(f.dia).replace(".", ",")} mm (diamètre nominal − pas${(state.settings.clearances[state.doc.settings.filamentId]?.tap ?? 0) ? " + votre jeu" : ""}).` : `Passage ${f.thread.size} : trou de ${String(f.dia).replace(".", ",")} mm${(state.settings.clearances[state.doc.settings.filamentId]?.pass ?? 0) ? " (jeu inclus)" : " (sans jeu : réglez-le dans Filament et imprimante)"}.`}</div>}
       <div class="chips" aria-label="Diamètres courants">
         {[3, 3.4, 4, 5, 6, 8, 10].map((d) => <button key={d} type="button" class={`chip${f.dia === d ? " on" : ""}`} onClick={() => upd({ ...f, dia: d, thread: undefined })}>Ø{String(d).replace(".", ",")}</button>)}
@@ -227,6 +230,7 @@ function PlainHoleForm({ f, upd }: { f: HoleFeature; upd: Upd }) {
             onChange={(profile) => upd({ ...f, thread: { ...f.thread!, profile } })} testId="hole-profile" />
           <ParamField label="Pas du filet" value={f.thread.pitch ?? 1} min={0.2} max={12} step={0.05} unit="mm" testId="p-hpitch" bind={{ id: f.id, key: "h.pitch" }}
             onLive={(pitch) => upd({ ...f, thread: { ...f.thread!, pitch } }, true)} onCommit={(pitch) => upd({ ...f, thread: { ...f.thread!, pitch } })} />
+          <PrintHint profile={f.thread.profile} pitch={f.thread.pitch} />
           <div class="hint" data-testid="custom-tap-note">Le trou de Ø{String(f.dia).replace(".", ",")} mm est le diamètre intérieur ; le filet est taillé vers l'extérieur jusqu'à Ø{String(Math.round((f.dia + (f.thread.pitch ?? 1)) * 1000) / 1000).replace(".", ",")} mm (le diamètre qu'aura la tige). Le calcul prend plusieurs secondes ; un trou traversant est fileté sur toute l'épaisseur de la pièce. Sur la tige, choisissez « Adapter à un trou » pour qu'elle prenne ce diamètre et ce pas.</div>
           <Btn onClick={() => upd({ ...f, thread: undefined })} testId="hole-custom-off">Retirer le taraudage</Btn>
         </>
@@ -415,6 +419,7 @@ function ThreadForm({ f, upd }: { f: ThreadFeature; upd: Upd }) {
       {f.pairFrom && <div class="hint" data-testid="pair-ext-note">Adapté au trou « {f.pairFrom.label} » du projet « {f.pairFrom.name} » : pas, profil et diamètre de la tige (Ø{String(Math.round(D * 1000) / 1000).replace(".", ",")} mm). C'est une copie : si le trou change dans l'autre projet, touchez-le de nouveau pour réadapter.</div>}
       {f.pair && !f.pairFrom && holes.some((h) => h.id === f.pair) && <div class="hint" data-testid="pair-note">Adapté au trou choisi : pas, profil et diamètre de la tige (Ø{String(Math.round(D * 1000) / 1000).replace(".", ",")} mm). Modifiez le trou puis touchez-le de nouveau pour réadapter.</div>}
       <Segmented label="Profil" value={profile} options={(Object.keys(THREAD_PROFILES) as ThreadProfile[]).map((v) => ({ value: v, label: THREAD_PROFILES[v].label }))} onChange={(p) => upd({ ...f, profile: p })} testId="thread-profile" />
+      <PrintHint profile={profile} pitch={f.pitch} />
       {sizes.length > 0 && (
         <div class="chips" aria-label="Tailles normalisées" data-testid="thread-specs">
           {sizes.map((s) => (
@@ -542,4 +547,11 @@ function TextureForm({ f, upd, note }: { f: TextureFeature; upd: Upd; note?: str
         : <div class="hint">La rotation du motif n'est disponible que sur les faces planes.</div>}
     </>
   );
+}
+
+/** Warning shown when a thread will probably need supports (or cannot be formed) once printed. */
+function PrintHint({ profile, pitch }: { profile: ThreadProfile | undefined; pitch: number | undefined }) {
+  const a = pitch ? threadPrintAdvice(profile, pitch) : null;
+  if (!a) return null;
+  return <div class={`hint print-${a.level}`} role="note" data-testid="thread-print-warn" data-level={a.level}><IWarn size={16} /> <span>{a.text}</span></div>;
 }

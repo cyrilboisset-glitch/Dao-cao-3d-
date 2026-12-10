@@ -605,7 +605,7 @@ export const PAGES: TutoPage[] = [
       "Réglez la **longueur filetée**, le **départ** depuis l'extrémité, et **Pas à gauche** si besoin. **Partir de l'autre extrémité** inverse le côté.",
       "Validez : le calcul prend quelques secondes.",
     ],
-    tips: ["Les petits diamètres (M3) et les pas fins sont les moins fiables : raccourcissez la longueur filetée si le calcul échoue."],
+    tips: ["Les petits diamètres (M3) et les pas fins sont les moins fiables : raccourcissez la longueur filetée si le calcul échoue.", "Un **avertissement d'impression** apparaît sous le profil quand le filet demandera probablement des supports si la pièce est imprimée debout : profil carré, trapézoïdal ou ACME (flancs trop plats), ou pas inférieur à 1,5 mm (filet trop peu profond pour être bien formé). Le profil ISO 60° avec un pas de 1,5 mm ou plus n'en déclenche pas."],
     shots: [{ img: "filet-tige-1", caption: "Le panneau du filet sur une tige : tailles, profil, pas." }],
     see: ["filet-apparier", "jeux-filets", "pas-photo"],
   },

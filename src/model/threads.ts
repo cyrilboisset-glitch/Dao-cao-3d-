@@ -74,6 +74,42 @@ export const threadSpec = (id: string | undefined): ThreadSpec | undefined => TH
 export const specsForDiameter = (D: number): ThreadSpec[] => THREAD_SPECS.filter((s) => Math.abs(s.D - D) < 0.06);
 
 /** Depth of the thread for a profile and pitch. */
+export interface PrintAdvice {
+  /** "warn": borderline, "bad": supports (or another profile / pitch) are needed. */
+  level: "warn" | "bad";
+  text: string;
+}
+
+const fm = (v: number) => String(Math.round(v * 100) / 100).replace(".", ",");
+
+/**
+ * Printability of a thread printed with its axis vertical (FDM, layers of `layer` mm, nozzle `nozzle` mm).
+ * Each layer of a flank sticks out by layer / tan(flank angle from horizontal): independent of the pitch.
+ * Up to about one line width it prints without support; beyond, the flank sags. The pitch only matters for the
+ * depth of the thread, which must span several layers to be formed at all.
+ * These are rules of thumb of FDM printing, not measurements on a given printer.
+ */
+export function threadPrintAdvice(profile: ThreadProfile | undefined, pitch: number, layer = 0.2, nozzle = 0.4): PrintAdvice | null {
+  if (!(pitch > 0)) return null;
+  const p = THREAD_PROFILES[profile ?? "iso"];
+  const depth = p.depth * pitch;
+  const offset = p.half < 0.5 ? Infinity : layer / Math.tan((p.half * Math.PI) / 180);
+  const tail = " Valable axe vertical (couches de 0,2 mm, buse de 0,4 mm) ; les supports se retirent très mal d'un filet.";
+  if (p.half < 0.5) {
+    return { level: "bad", text: `Filet carré : le dessous de chaque filet est plat. Debout, il faut des supports. Préférez un profil ISO 60° ou imprimez la pièce couchée.${tail}` };
+  }
+  if (offset > nozzle) {
+    return { level: "bad", text: `Flancs à ${fm(p.half)}° de l'horizontale : chaque couche déborde de ${fm(offset)} mm, plus qu'une largeur de ligne. Debout, le filet s'affaisse sans support. Préférez un profil ISO 60° (${fm(layer / Math.tan(Math.PI / 6))} mm par couche) ou imprimez la pièce couchée.${tail}` };
+  }
+  if (depth < 3 * layer) {
+    return { level: "bad", text: `Pas de ${fm(pitch)} mm : le filet ne fait que ${fm(depth)} mm de profondeur, moins de 3 couches. Il sera mal formé, quelle que soit l'orientation. Utilisez un pas d'au moins 1,5 mm, un insert ou un écrou métallique.` };
+  }
+  if (depth < 4 * layer) {
+    return { level: "warn", text: `Pas de ${fm(pitch)} mm : profondeur de ${fm(depth)} mm, 3 à 4 couches seulement. Le filet est faisable mais approximatif : bon refroidissement, couches de 0,2 mm ou moins, et prévoyez du jeu. À partir de 1,5 mm, c'est plus confortable.` };
+  }
+  return null;
+}
+
 export const threadDepth = (profile: ThreadProfile | undefined, pitch: number) => THREAD_PROFILES[profile ?? "iso"].depth * pitch;
 
 /**

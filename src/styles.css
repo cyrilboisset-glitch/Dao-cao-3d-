@@ -252,3 +252,7 @@ details.more summary { cursor: pointer; color: var(--mut); font-size: 13px; min-
 .tex-tile.on { border-color: #4da3ff; box-shadow: 0 0 0 1px #4da3ff inset; background: rgba(77, 163, 255, .12); }
 .text-input { width: 100%; box-sizing: border-box; min-height: 64px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line, #2c3a52); background: rgba(255, 255, 255, .04); color: inherit; font: inherit; resize: vertical; }
 .hint.warn { color: #f2b84b; }
+.hint.print-warn, .hint.print-bad { display: flex; gap: 6px; align-items: flex-start; border-left: 3px solid #f2b84b; padding-left: 8px; }
+.hint.print-bad { border-left-color: #ff6b5e; color: #ffb3ac; }
+.hint.print-warn { color: #f2b84b; }
+.hint.print-warn svg, .hint.print-bad svg { flex: none; margin-top: 2px; }

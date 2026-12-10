@@ -238,3 +238,25 @@ describe("ISO 965 clearance of threads", () => {
     expect(b.mesh!.volume).toBeLessThan(a.mesh!.volume); // G removes slightly more
   }, 180000);
 });
+
+import { threadPrintAdvice } from "../src/model/threads";
+describe("avertissements d'impression des filets", () => {
+  it("carré, trapèze et ACME : supports (niveau bad), quel que soit le pas", () => {
+    for (const p of ["square", "trap", "acme"] as const) for (const pitch of [2, 5, 10]) expect(threadPrintAdvice(p, pitch)?.level, `${p} ${pitch}`).toBe("bad");
+    expect(threadPrintAdvice("square", 4)!.text).toMatch(/supports/);
+  });
+  it("ISO : pas fin mal formé, pas limite, puis plus rien à partir de 1,5 mm", () => {
+    expect(threadPrintAdvice("iso", 0.5)?.level).toBe("bad"); // M3 : 0,3 mm de profondeur
+    expect(threadPrintAdvice("iso", 0.8)?.level).toBe("bad");
+    expect(threadPrintAdvice("iso", 1)?.level).toBe("warn");
+    expect(threadPrintAdvice("iso", 1.25)?.level).toBe("warn");
+    expect(threadPrintAdvice("iso", 1.5)).toBeNull();
+    expect(threadPrintAdvice(undefined, 2)).toBeNull(); // profil par défaut : ISO
+    expect(threadPrintAdvice("iso", 12)).toBeNull();
+  });
+  it("le décalage par couche ne dépend pas du pas : le message le dit en mm", () => {
+    expect(threadPrintAdvice("trap", 3)!.text).toMatch(/0,75 mm/);
+    expect(threadPrintAdvice("trap", 3)!.text).toMatch(/0,35 mm/); // comparaison avec l'ISO
+  });
+  it("pas invalide : pas d'avis", () => { expect(threadPrintAdvice("iso", 0)).toBeNull(); });
+});

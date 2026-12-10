@@ -1515,8 +1515,12 @@ endsolid c`);
       // wide profiles: the chips of the standard sizes of this diameter and the profile selector
       check("filet : tailles normalisées M10 et Tr10×2 proposées, profils au choix",
         await p.locator(T("thread-spec-M10")).count() === 1 && await p.locator(T("thread-spec-Tr10x2")).count() === 1 && await p.locator(T("thread-profile")).count() === 1);
+      check("filet ISO M10 (pas 1,5) : aucun avertissement d'impression", await p.locator(T("thread-print-warn")).count() === 0);
       await click(p, "thread-spec-Tr10x2");
       await p.waitForFunction(() => !window.__app.computing, null, { timeout: 120000 });
+      check("filet trapézoïdal : avertissement « supports » affiché",
+        await p.locator(T("thread-print-warn")).count() === 1 && await p.locator(T("thread-print-warn")).getAttribute("data-level") === "bad"
+        && /supports/.test(await p.locator(T("thread-print-warn")).innerText()));
       const tw = await mesh(p);
       check("filet trapézoïdal Tr10×2 : pas 2, profil trapèze, pièce valide",
         await p.evaluate(() => { const f = window.__app.doc.features.find((x) => x.kind === "thread"); return !!f && f.pitch === 2 && f.profile === "trap"; }) && tw && tw.watertight && tw.volume < Math.PI * 25 * 12 - 1, tw && tw.volume);
