@@ -23,7 +23,7 @@ export interface Selection { faces: number[]; edges: number[]; /** A sketch draw
 export interface EditSession { featureId: string; isNew: boolean; base: DocumentModel }
 export interface SketchSession { featureId: string; isNew: boolean; base: DocumentModel; plane: PlaneDef }
 export interface MeasureState { mode: "distance" | "angle" | "box"; points: Vec3[] }
-export type DialogName = null | "projects" | "export" | "settings" | "help" | "views" | "shapes" | "planes" | "menu" | "variables" | "library" | "tuto";
+export type DialogName = null | "projects" | "export" | "settings" | "help" | "views" | "shapes" | "planes" | "menu" | "variables" | "library" | "tuto" | "backups";
 export interface Toast { id: number; text: string; kind: "info" | "error" | "ok" }
 export type SaveState = "saved" | "saving" | "unsaved" | "error";
 
@@ -47,6 +47,8 @@ export interface AppState {
   ortho: boolean;
   showHistory: boolean;
   dialog: DialogName;
+  /** Unfinished work found at start-up (an operation that was open when the page was closed), offered for recovery. */
+  draft: DocumentModel | null;
   /** Glossary page shown (null = the list). */
   tutoPage: string | null;
   toasts: Toast[];
@@ -76,7 +78,7 @@ export const state: AppState = {
   result: null, computing: false, engineReady: false, engineError: null, engineLoadMs: 0,
   selection: { faces: [], edges: [] }, tapAt: null, tapPoint: null,
   edit: null, sketch: null, measure: null,
-  ortho: false, showHistory: false, dialog: null, tutoPage: null, toasts: [], saveState: "saved",
+  ortho: false, showHistory: false, dialog: null, draft: null, tutoPage: null, toasts: [], saveState: "saved",
   settings: { ...DEFAULT_SETTINGS }, projects: [], fitTick: 0, viewReq: null, canInstall: false, updateReady: false, reference: null,
 };
 
@@ -562,15 +564,67 @@ export function scheduleSave() {
   saveTimer = setTimeout(() => void saveNow(), 700);
 }
 
-export async function saveNow() {
+let saveFailures = 0;
+let forceBackup = false;
+
+/** Writes the project to the device. A failed write is retried (the next call is scheduled, not lost) and reported once. */
+export async function saveNow(force = false) {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = null;
+  if (force) forceBackup = true;
   // never persist a half-finished edit: save the document as it was before the session
   const doc = state.edit ? state.edit.base : state.sketch ? state.sketch.base : state.doc;
   set({ saveState: "saving" });
-  const ok = await storage.saveProject(doc);
+  const forced = forceBackup;
+  forceBackup = false;
+  const ok = await storage.saveProject(doc, { force: forced });
+  if (ok) {
+    saveFailures = 0;
+    // the stored copy is now the finished one: the draft of the last session (if any) is obsolete
+    if (!state.edit && draftIds.delete(doc.id)) void storage.clearDraft(doc.id);
+  } else {
+    saveFailures++;
+    if (saveFailures === 1) toast("L'enregistrement automatique a échoué (espace plein ou navigation privée ?). Nouvelle tentative en cours ; pensez à exporter le projet.", "error");
+    saveTimer = setTimeout(() => void saveNow(), Math.min(30_000, 2000 * 2 ** Math.min(saveFailures, 4)));
+  }
+  // an edit made while the write was running keeps its "unsaved" mark: a newer save is already scheduled
   if (state.saveState === "saving") set({ saveState: ok ? "saved" : "error" });
-  if (ok) await storage.saveSettings({ lastProjectId: doc.id }).then((s) => set({ settings: s }));
+  if (ok) {
+    await storage.saveSettings({ lastProjectId: doc.id }).then((s) => set({ settings: s }));
+    if (!persistAsked) { persistAsked = true; void storage.requestPersistence(); }
+  }
+}
+let persistAsked = false;
+/** Projects that have a draft on the device (written during this session). */
+const draftIds = new Set<string>();
+
+/** Safety copies of the open project, newest first. */
+export const listBackups = () => storage.listBackups(state.doc.id);
+
+/** Puts a safety copy back as the current version. The version it replaces is kept as a safety copy too, and the change can be undone. */
+export async function restoreBackup(key: string) {
+  if (state.edit || state.sketch) return toast("Terminez d'abord l'opération en cours.", "error");
+  const b = await storage.loadBackup(key);
+  if (!b) return toast("Cette sauvegarde est illisible.", "error");
+  commit({ ...b, id: state.doc.id, updatedAt: Date.now() });
+  await saveNow(true);
+  set({ dialog: null });
+  toast("Sauvegarde restaurée. Annuler ramène la version précédente.", "ok");
+}
+
+/** Takes up the unfinished work found at start-up. */
+export async function restoreDraft() {
+  const d = state.draft;
+  if (!d || d.id !== state.doc.id) return set({ draft: null });
+  commit({ ...d, updatedAt: Date.now() });
+  set({ draft: null, dialog: null });
+  await saveNow(true);
+  toast("Travail interrompu repris.", "ok");
+}
+export async function discardDraft() {
+  const d = state.draft;
+  set({ draft: null, dialog: null });
+  if (d) await storage.clearDraft(d.id);
 }
 
 export async function refreshProjects() {
@@ -742,21 +796,35 @@ export async function boot() {
   set({ settings });
   await refreshProjects();
   let doc: DocumentModel | null = null;
-  if (settings.lastProjectId) doc = await storage.loadProject(settings.lastProjectId);
-  if (!doc) {
-    const list = state.projects;
-    if (list.length) doc = await storage.loadProject(list[0].id);
-  }
+  let recoveredAt: number | undefined;
+  const first = settings.lastProjectId ? await storage.loadProjectSafe(settings.lastProjectId) : null;
+  const second = first || !state.projects.length ? null : await storage.loadProjectSafe(state.projects[0].id);
+  const found = first ?? second;
+  if (found) { doc = found.doc; recoveredAt = found.recoveredAt; }
   if (!doc) {
     doc = createDoc("Mon premier projet");
     if (settings.lastFilamentId) doc.settings.filamentId = settings.lastFilamentId;
     await storage.saveProject(doc);
     await refreshProjects();
   }
+  const draft = await storage.loadDraft(doc.id);
   resetForDoc(doc);
+  if (draft && (JSON.stringify(draft.features) !== JSON.stringify(doc.features) || JSON.stringify(draft.variables ?? []) !== JSON.stringify(doc.variables ?? []))) { set({ draft, dialog: "backups" }); draftIds.add(doc.id); }
+  else if (draft) void storage.clearDraft(doc.id);
+  if (recoveredAt) {
+    // the stored project was unreadable: write the recovered copy back so that it is the stored version again
+    toast(`Le projet était endommagé : la sauvegarde du ${new Date(recoveredAt).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} a été restaurée.`, "info");
+    void saveNow();
+  }
   const known = new Set(state.projects.map((p) => p.id));
   await setOpenIds([doc.id, ...(settings.openProjects ?? []).filter((id) => id !== doc.id && known.has(id))]);
-  const flush = () => void saveNow();
+  // an open operation is only in memory: keep a draft of it every few seconds, and when the page is hidden
+  let draftOf: DocumentModel | null = null;
+  const writeDraft = () => {
+    if (state.edit && state.doc !== draftOf) { draftOf = state.doc; draftIds.add(state.doc.id); void storage.saveDraft(state.doc); }
+  };
+  setInterval(writeDraft, 6000);
+  const flush = () => { writeDraft(); void saveNow(); };
   document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush());
   addEventListener("pagehide", flush);
 }

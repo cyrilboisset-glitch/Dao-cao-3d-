@@ -1,11 +1,12 @@
 import { render } from "preact";
 import { App } from "./ui/App";
-import { boot, engine, set, state } from "./app";
+import { boot, engine, saveNow, set, state } from "./app";
 import "./styles.css";
 
 render(<App />, document.getElementById("root")!);
 void boot();
 (window as unknown as { __app: typeof state }).__app = state; // for automated tests and debugging
+(window as unknown as { __saveNow: typeof saveNow }).__saveNow = saveNow;
 
 // Offline support: the service worker is generated at build time (see vite.config.ts).
 // It is registered once the 3D engine has loaded, so its precaching never competes with the

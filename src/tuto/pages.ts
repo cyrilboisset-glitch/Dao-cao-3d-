@@ -772,7 +772,26 @@ export const PAGES: TutoPage[] = [
       "**Projets** donne la liste de tous les projets enregistrés : ouvrir, dupliquer, importer.",
     ],
     shots: [{ img: "projets-1", caption: "Le menu principal avec les projets ouverts." }, { img: "projets-2", caption: "La liste de tous les projets." }],
-    see: ["export-projet"],
+    see: ["export-projet", "sauvegardes"],
+  },
+  {
+    id: "sauvegardes", cat: "projets", title: "Sauvegardes automatiques et reprise", summary: "Retrouver une ancienne version, ou le travail d'une opération interrompue.",
+    where: "Menu ☰ → **Projets** → **Sauvegardes automatiques**.",
+    steps: [
+      "Le projet est enregistré tout seul après chaque modification. Le mot **Enregistré** sous le nom confirme que le navigateur a bien validé l'écriture.",
+      "Toutes les 5 minutes de travail, l'application garde en plus **une copie de la version qu'elle remplace** (8 copies au plus par projet). Le même réflexe s'applique quand une autre fenêtre a modifié le projet.",
+      "**Sauvegardes automatiques** liste ces copies, la plus récente en premier. **Restaurer** (puis confirmer) remet la copie en place. La version remplacée est gardée aussi, et **Annuler** revient en arrière.",
+      "**Garder une copie maintenant** crée une copie tout de suite, par exemple avant un gros changement.",
+      "Si une opération (forme, congé, filet…) était ouverte quand la page s'est fermée, un brouillon est conservé. Au prochain lancement, **Travail interrompu retrouvé** propose de le **Reprendre** ou de l'**Ignorer**.",
+      "Si le projet enregistré est illisible, l'application recharge d'elle-même la copie la plus récente et vous le dit.",
+      "En bas de la fenêtre, une ligne indique si le stockage est **protégé** (le navigateur ne l'efface pas de lui-même) et l'espace utilisé.",
+    ],
+    tips: [
+      "Les copies restent sur l'appareil : si le téléphone est réinitialisé ou si vous videz les données du site, elles disparaissent avec. **Exporter → Projet** reste la vraie sauvegarde.",
+      "En navigation privée, le navigateur n'enregistre rien durablement : l'application vous le signale. Exportez alors vos projets.",
+    ],
+    shots: [{ img: "sauvegardes-1", caption: "Les copies de secours du projet, avec Restaurer, et l'état du stockage." }],
+    see: ["projets", "export-projet"],
   },
   {
     id: "export-stl", cat: "projets", title: "Exporter en STL pour l'impression", summary: "Le fichier à envoyer à votre trancheur.",

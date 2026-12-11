@@ -256,3 +256,5 @@ details.more summary { cursor: pointer; color: var(--mut); font-size: 13px; min-
 .hint.print-bad { border-left-color: #ff6b5e; color: #ffb3ac; }
 .hint.print-warn { color: #f2b84b; }
 .hint.print-warn svg, .hint.print-bad svg { flex: none; margin-top: 2px; }
+.list-item > span.grow { display: flex; flex-direction: column; gap: 2px; color: inherit; font-size: inherit; }
+.list-item > span.grow > span { color: var(--mut); font-size: 12px; display: block; }

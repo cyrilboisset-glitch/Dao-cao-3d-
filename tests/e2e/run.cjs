@@ -1849,6 +1849,66 @@ endsolid c`);
       check("après l'extrusion le dessin n'est plus proposé", !(await p.evaluate(() => window.__app.selection.sketch)));
     }
 
+    section("Sauvegarde automatique");
+    {
+      await click(p, "menu-btn"); await click(p, "menu-new-project"); await settle(p);
+      await click(p, "tool-shapes"); await click(p, "shape-box"); await settle(p);
+      await click(p, "edit-ok"); await settle(p);
+      await p.evaluate(() => window.__saveNow());
+      await p.waitForFunction(() => window.__app.saveState === "saved", null, { timeout: 10000 });
+      const pid = await p.evaluate(() => window.__app.doc.id);
+      await click(p, "tool-shapes"); await click(p, "shape-cylinder"); await settle(p);
+      await click(p, "edit-ok"); await settle(p);
+      await p.evaluate(() => window.__saveNow(true)); // keeps the one-box version as a safety copy
+      await p.waitForFunction(() => window.__app.saveState === "saved", null, { timeout: 10000 });
+      await click(p, "menu-btn"); await click(p, "menu-projects"); await click(p, "project-backups");
+      await p.waitForSelector(T("backup-item"), { timeout: 5000 });
+      check("sauvegardes : une copie de la version précédente est proposée (1 opération)",
+        await p.locator(T("backup-item")).count() >= 1 && /1 opération/.test(await p.locator(T("backup-item")).first().innerText()), await p.locator(T("backup-list")).innerText());
+      check("sauvegardes : l'état du stockage de l'appareil est affiché", /Enregistrement sur l'appareil actif/.test(await p.locator(T("storage-info")).innerText()), await p.locator(T("storage-info")).innerText());
+      const nBefore = await p.locator(T("backup-item")).count();
+      await click(p, "backup-restore"); await click(p, "backup-restore-confirm");
+      await p.waitForFunction(() => window.__app.doc.features.length === 1, null, { timeout: 8000 });
+      check("restaurer une copie : la version d'une opération revient", true);
+      await settle(p);
+      await click(p, "undo"); await settle(p);
+      check("restaurer une copie s'annule (la version à deux opérations revient)", await p.evaluate(() => window.__app.doc.features.length) === 2);
+      await p.evaluate(() => window.__saveNow());
+      await p.waitForFunction(() => window.__app.saveState === "saved", null, { timeout: 10000 });
+      await click(p, "menu-btn"); await click(p, "menu-projects"); await click(p, "project-backups");
+      await p.waitForSelector(T("backup-item"), { timeout: 5000 });
+      check("la version remplacée par la restauration est gardée aussi", await p.locator(T("backup-item")).count() > nBefore, await p.locator(T("backup-item")).count());
+      await p.keyboard.press("Escape");
+      await p.evaluate(() => { window.__app.dialog = null; });
+      // the stored record is damaged: a second window (same device storage) must come back with the newest safety copy
+      await p.evaluate((id) => new Promise((res, rej) => {
+        const r = indexedDB.open("dao-cao-3d");
+        r.onsuccess = () => { const db = r.result; const t = db.transaction("projects", "readwrite"); t.objectStore("projects").put({ id, name: 7 }); t.oncomplete = () => { db.close(); res(); }; t.onerror = () => rej(t.error); };
+        r.onerror = () => rej(r.error);
+      }), pid);
+      const p2 = await p.context().newPage();
+      await p2.goto(p.url());
+      await p2.waitForFunction((id) => window.__app && window.__app.doc.id === id && window.__app.toasts.some((t) => /endommag/.test(t.text)), pid, { timeout: 60000 });
+      check("projet endommagé : la copie de secours est restaurée au démarrage", await p2.evaluate(() => window.__app.doc.features.length) >= 1);
+      await p2.waitForFunction(() => window.__app.saveState === "saved", null, { timeout: 10000 });
+      await p2.close();
+      // an operation that was open when the page died is offered back
+      await click(p, "tool-shapes"); await click(p, "shape-sphere"); await settle(p);
+      const nFeat = await p.evaluate(() => window.__app.doc.features.length);
+      await p.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+      await p.waitForTimeout(800);
+      const p3 = await p.context().newPage();
+      await p3.goto(p.url());
+      await p3.waitForSelector(T("draft-found"), { timeout: 60000 });
+      check("travail interrompu : la reprise est proposée au démarrage", true);
+      await p3.click(T("draft-restore"));
+      await p3.waitForFunction((n) => window.__app.doc.features.length === n, nFeat, { timeout: 8000 });
+      check("travail interrompu : la forme en cours est reprise", true);
+      await p3.waitForFunction(() => window.__app.saveState === "saved", null, { timeout: 10000 });
+      await p3.close();
+      await click(p, "edit-cancel"); await settle(p);
+    }
+
     section("Glossaire et tutoriels");
     {
       await click(p, "menu-btn");

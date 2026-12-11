@@ -269,7 +269,13 @@ async function main() {
       await newProject(p, "Support"); await demoPart(p); await newProject(p, "Boîtier"); await addBox(p);
       await click(p, "menu-btn"); await p.waitForTimeout(300);
       await snap(p, "projets-1", ["open-projects", "menu-new-project", "menu-close-project", "menu-delete-project"]);
-      await click(p, "menu-projects"); await p.waitForTimeout(300); await snap(p, "projets-2", ["project-new", "project-import"]);
+      await click(p, "menu-projects"); await p.waitForTimeout(300); await snap(p, "projets-2", ["project-new", "project-import", "project-backups"]);
+      await click(p, "menu-btn").catch(() => {}); // close the list, then change the part so that a copy of the previous version exists
+      await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+      await addBox(p); await p.evaluate(() => window.__saveNow(true));
+      await click(p, "menu-btn"); await click(p, "menu-projects");
+      await click(p, "project-backups"); await p.waitForTimeout(600);
+      await snap(p, "sauvegardes-1", ["backup-restore", "backup-now", "storage-info"]);
       await c2.close();
     });
     await scenario("export", async (p) => {

@@ -4,14 +4,14 @@ import { EXTERNAL_POSITIONS, INTERNAL_POSITIONS } from "../model/threads";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   closeProject, duplicateProject, engine, openIds, installApp, exportProjectText, importProjectText, newProject, openProject, openSketch, removeProject, requestView,
-  set, setFilament, addLibraryPart, importReference, clearReference, setVariables, variableUses, startPrimitive, state, toast, useApp, type ViewName, refreshProjects,
+  set, setFilament, addLibraryPart, listBackups, restoreBackup, restoreDraft, discardDraft, saveNow, importReference, clearReference, setVariables, variableUses, startPrimitive, state, toast, useApp, type ViewName, refreshProjects,
 } from "../app";
 import { PLANES } from "../model/doc";
 import { LIBRARY, categoryOf, type PartCategory } from "../model/library";
 import { evaluate } from "../model/expr";
 import type { Variable } from "../model/types";
 import { DEFAULT_FILAMENTS, PRINTERS, type FilamentProfile } from "../model/profiles";
-import { saveSettings } from "../storage";
+import { saveSettings, storageInfo, type BackupInfo, type StorageInfo } from "../storage";
 import { Btn, Sheet } from "./components";
 import {
   IVar, IClose, ICamera, ICone, ICopy, ICube, ICylinder, IDownload, IFolder, IHelp, IPlus, ISettings, ISphere, IStar, ITrash, IUpload, IWarn, ICheck,
@@ -35,6 +35,7 @@ export function Dialogs() {
     case "variables": return <VariablesDialog />;
     case "library": return <LibraryDialog />;
     case "tuto": return <TutoDialog />;
+    case "backups": return <BackupsDialog />;
     default: return null;
   }
 }
@@ -178,7 +179,56 @@ function ProjectsDialog() {
         ))}
         {!app.projects.length && <p class="hint">Aucun projet enregistré.</p>}
       </div>
+      <div class="row wrap">
+        <Btn onClick={() => set({ dialog: "backups" })} testId="project-backups"><IFolder size={18} />Sauvegardes automatiques</Btn>
+      </div>
       <p class="hint">Les projets sont enregistrés automatiquement sur cet appareil. Pour les sauvegarder ou les transférer, utilisez Exporter → Projet.</p>
+    </Sheet>
+  );
+}
+
+const fmtBytes = (b: number) => (b >= 1e9 ? `${fmt(b / 1e9, 1)} Go` : b >= 1e6 ? `${fmt(b / 1e6, 1)} Mo` : `${Math.max(1, Math.round(b / 1e3))} ko`);
+const fmtDate = (t: number) => new Date(t).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+const REASON = { interval: "automatique", conflict: "autre fenêtre", manual: "avant restauration" } as const;
+
+/** Safety copies of the open project, the unfinished work found at start-up, and the state of the device storage. */
+function BackupsDialog() {
+  const app = useApp();
+  const [list, setList] = useState<BackupInfo[] | null>(null);
+  const [info, setInfo] = useState<StorageInfo | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  useEffect(() => { void listBackups().then(setList); void storageInfo().then(setInfo); }, []);
+  const d = app.draft;
+  return (
+    <Sheet title="Sauvegardes automatiques" onClose={() => { set({ dialog: null }); }} wide testId="backups-dialog">
+      {d && (
+        <div class="list-item" data-testid="draft-found">
+          <span class="grow"><b>Travail interrompu retrouvé</b><span>Une opération était ouverte quand la page s'est fermée ({d.features.length} opération{d.features.length > 1 ? "s" : ""}, {fmtDate(d.updatedAt)}). La reprendre ?</span></span>
+          <span class="row"><Btn primary onClick={() => void restoreDraft()} testId="draft-restore">Reprendre</Btn><Btn onClick={() => void discardDraft()} testId="draft-discard">Ignorer</Btn></span>
+        </div>
+      )}
+      <p class="hint">Projet « {app.doc.name} » : la version précédente est gardée toutes les 5 minutes de travail (8 copies au plus), et quand une autre fenêtre a modifié le projet.</p>
+      <div class="list" data-testid="backup-list">
+        {(list ?? []).map((b) => (
+          <div key={b.key} class="list-item project" data-testid="backup-item">
+            <span class="grow"><b>{fmtDate(b.ts)}</b><span>{b.featureCount} opération{b.featureCount > 1 ? "s" : ""} · {REASON[b.reason] ?? b.reason}</span></span>
+            {confirm === b.key
+              ? <span class="row"><Btn primary onClick={() => void restoreBackup(b.key)} testId="backup-restore-confirm">Restaurer</Btn><Btn onClick={() => setConfirm(null)}>Non</Btn></span>
+              : <Btn onClick={() => setConfirm(b.key)} testId="backup-restore">Restaurer</Btn>}
+          </div>
+        ))}
+        {list && !list.length && <p class="hint" data-testid="backup-empty">Aucune copie pour l'instant : la première est créée après 5 minutes de travail.</p>}
+      </div>
+      <div class="row wrap">
+        <Btn onClick={() => void saveNow(true).then(() => listBackups().then(setList))} testId="backup-now">Garder une copie maintenant</Btn>
+      </div>
+      {info && (
+        <p class="hint" data-testid="storage-info">
+          {info.durable ? "Enregistrement sur l'appareil actif." : "Enregistrement sur l'appareil indisponible : les projets ne survivront pas à la fermeture (navigation privée ?). Exportez-les."}
+          {" "}{info.persisted === true ? "Stockage protégé : le navigateur ne l'effacera pas de lui-même." : info.persisted === false ? "Stockage non protégé : le navigateur peut l'effacer si l'appareil manque de place. Exportez vos projets importants." : ""}
+          {info.usage !== null && info.quota ? ` Espace utilisé : ${fmtBytes(info.usage)} sur ${fmtBytes(info.quota)}.` : ""}
+        </p>
+      )}
     </Sheet>
   );
 }
