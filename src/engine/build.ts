@@ -82,6 +82,10 @@ function helicalSolid(profile: [number, number][], helixR: number, pitch: number
 export const externalMinorRadius = (R: number, pitch: number) => R - 0.61343 * pitch;
 
 /** Helical groove of an external thread along +Z (z = 0 … length), cut from a rod of outer radius R. */
+/** Half width of the crest flat of an ISO-like external thread, in pitches (crest flat 0.2 P). A tapped hole's groove adds HOLE_PLAY to it. */
+export const CREST_HALF = 0.1;
+export const HOLE_PLAY = 0.0125;
+
 export function buildThreadGroove(R: number, pitch: number, length: number, phase = 0, profile: ThreadProfile = "iso", shift = 0): Shape3D {
   const h = threadDepth(profile, pitch);
   // Clearance: the whole profile moves towards the axis by `shift`, so the root goes deeper and the groove gets wider by shift × tan(flank).
@@ -175,14 +179,15 @@ export function buildScrew(R: number, pitch: number, length: number): Shape3D {
   const h = R - externalMinorRadius(R, pitch);
   const r0 = R - h;
   const d = 0.6 * h; // the ridge sinks into the core: a shallow overlap makes the boolean fuse fail silently
-  const hw = (depth: number) => Math.min(pitch / 16 + depth * TAN30, 0.4 * pitch); // half width: crest flat P/8, 30° flanks, turns stay 0.2 P apart
+  // Same ridge as the rod's thread (crest flat 0.2 P, 30° flanks): a screw, a rod and a tapped hole all mate without hidden slack.
+  const hw = (depth: number) => Math.min(CREST_HALF * pitch + depth * TAN30, 0.4 * pitch); // half width at `depth` below the crest; turns stay 0.2 P apart
   const r1 = r0 + 0.25 * h; // the flank stops short of the core surface: a vertex lying exactly on it breaks the boolean
   const wb = hw(h - 0.25 * h);
   const core = makeCylinder(r0, length, [0, 0, 0], [0, 0, 1]);
   const band = Math.PI * (R * R - r0 * r0) * length;
   try {
     return withThreadPhases(core, (phase) => {
-      const ridge = helicalSolid([[r0 - d, -wb], [r1, -wb], [R, -pitch / 16], [R, pitch / 16], [r1, wb], [r0 - d, wb]], r0 - d, pitch, length);
+      const ridge = helicalSolid([[r0 - d, -wb], [r1, -wb], [R, -CREST_HALF * pitch], [R, CREST_HALF * pitch], [r1, wb], [r0 - d, wb]], r0 - d, pitch, length);
       return phase ? ridge.rotate(phase, [0, 0, 0], [0, 0, 1]) : ridge;
     }, (added) => added > 0.1 * band && added < band, "fuse");
   } finally { core.delete(); }
@@ -204,10 +209,12 @@ export function buildTapGroove(r: number, R: number, pitch: number, depth: numbe
     return phase ? g.rotate(phase, [0, 0, 0], [0, 0, 1]) : g;
   }
   const d = Math.max(0.75 * hd, 0.2 * pitch); // the groove reaches well inside the bore
-  const w = (dep: number) => Math.min(pitch / 8 + dep * TAN30, 0.4 * pitch); // internal root flat P/4, turns stay 0.2 P apart
+  // The groove is the negative of the external ridge (crest flat 0.2 P) plus a hair of play (HOLE_PLAY): about 0.025 P of axial slack in all.
+  const root = (CREST_HALF + HOLE_PLAY) * pitch;
+  const w = (dep: number) => Math.min(root + dep * TAN30, 0.4 * pitch); // turns stay 0.2 P apart
   const r1 = r + 0.25 * hd; // no vertex exactly on the bore surface
   const wb = w(R - r1);
-  const g = helicalSolid([[r - d, -wb], [r1, -wb], [R, -pitch / 8], [R, pitch / 8], [r1, wb], [r - d, wb]], r - d, pitch, depth);
+  const g = helicalSolid([[r - d, -wb], [r1, -wb], [R, -root], [R, root], [r1, wb], [r - d, wb]], r - d, pitch, depth);
   return phase ? g.rotate(phase, [0, 0, 0], [0, 0, 1]) : g;
 }
 

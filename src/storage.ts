@@ -6,6 +6,10 @@ import { DEFAULT_FAVORITES, type FilamentProfile } from "./model/profiles";
 const DB_NAME = "dao-cao-3d";
 const DB_VERSION = 2;
 
+/** Default extra clearance of external threads (% of the diameter), and the revision of the thread-fit defaults (a lower stored one is brought up to date). */
+export const DEFAULT_THREAD_PCT = 0.2;
+export const FIT_REV = 2;
+
 export interface ProjectSummary { id: string; name: string; updatedAt: number; featureCount: number }
 export interface UserSettings {
   lastProjectId: string | null;
@@ -19,11 +23,13 @@ export interface UserSettings {
   threadFit: { ext: string; int: string };
   /** Extra clearance of external threads as a percentage of the nominal diameter (new threads). */
   threadPct: number;
+  /** Revision of the thread-fit defaults this record was written with. */
+  fitRev?: number;
   /** Per filament id: user-typed clearances in mm ("pass" = screw clearance hole, "tap" = tapped-hole correction). Never pre-filled. */
   clearances: Record<string, Record<string, number>>;
 }
 export const DEFAULT_SETTINGS: UserSettings = {
-  lastProjectId: null, openProjects: [], favorites: DEFAULT_FAVORITES, lastFilamentId: null, customFilaments: [], stlTolerance: 0.05, threadFit: { ext: "g", int: "H" }, threadPct: 0.4, clearances: {},
+  lastProjectId: null, openProjects: [], favorites: DEFAULT_FAVORITES, lastFilamentId: null, customFilaments: [], stlTolerance: 0.05, threadFit: { ext: "h", int: "H" }, threadPct: DEFAULT_THREAD_PCT, fitRev: FIT_REV, clearances: {},
 };
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
@@ -255,6 +261,8 @@ export async function storageInfo(): Promise<StorageInfo> {
 export async function loadSettings(): Promise<UserSettings> {
   const r = await tx<UserSettings>("kv", "readonly", (s) => s.get("settings"));
   const s = { ...DEFAULT_SETTINGS, ...(r ?? memSettings) };
+  // thread-fit defaults were tightened (rev 2): settings written before that follow the new defaults once
+  if ((s.fitRev ?? 0) < FIT_REV) { s.threadFit = { ...DEFAULT_SETTINGS.threadFit }; s.threadPct = DEFAULT_THREAD_PCT; s.fitRev = FIT_REV; }
   memSettings = s;
   return s;
 }

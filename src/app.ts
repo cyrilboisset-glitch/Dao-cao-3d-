@@ -17,7 +17,7 @@ import { parseStl, type StlMesh } from "./model/stl";
 import { LIBRARY, buildPart, partProblem } from "./model/library";
 import { boreFace, boreTapFeature, circleFace, headFeature, rodFace, threadFeature, type HeadKind } from "./model/rodparts";
 import * as storage from "./storage";
-import { DEFAULT_SETTINGS, type ProjectSummary, type UserSettings } from "./storage";
+import { DEFAULT_SETTINGS, DEFAULT_THREAD_PCT, type ProjectSummary, type UserSettings } from "./storage";
 
 export interface Selection { faces: number[]; edges: number[]; /** A sketch drawn on a plane and not yet extruded. */ sketch?: string }
 export interface EditSession { featureId: string; isNew: boolean; base: DocumentModel }
@@ -291,7 +291,7 @@ export function openTuto(id: string | null) {
 }
 
 export function newThreadFit(): { pos: string; extra: number; pct: number } {
-  return { pos: state.settings.threadFit?.ext ?? "g", extra: state.settings.clearances[state.doc.settings.filamentId]?.thread ?? 0, pct: state.settings.threadPct ?? 0.4 };
+  return { pos: state.settings.threadFit?.ext ?? "h", extra: state.settings.clearances[state.doc.settings.filamentId]?.thread ?? 0, pct: state.settings.threadPct ?? DEFAULT_THREAD_PCT };
 }
 
 export function startThread(faceIndex: number) {

@@ -11,7 +11,7 @@ import { LIBRARY, categoryOf, type PartCategory } from "../model/library";
 import { evaluate } from "../model/expr";
 import type { Variable } from "../model/types";
 import { DEFAULT_FILAMENTS, PRINTERS, type FilamentProfile } from "../model/profiles";
-import { saveSettings, storageInfo, type BackupInfo, type StorageInfo } from "../storage";
+import { DEFAULT_THREAD_PCT, saveSettings, storageInfo, type BackupInfo, type StorageInfo } from "../storage";
 import { Btn, Sheet } from "./components";
 import {
   IVar, IClose, ICamera, ICone, ICopy, ICube, ICylinder, IDownload, IFolder, IHelp, IPlus, ISettings, ISphere, IStar, ITrash, IUpload, IWarn, ICheck,
@@ -413,12 +413,12 @@ function SettingsDialog() {
         </div>
         <h3>Filets : jeu selon ISO 965</h3>
         <p class="hint" data-testid="threadfit-note">
-          Le jeu de base d'un filet vient de l'écart fondamental de la norme ISO 965-1 : filet extérieur h (aucun), g, f ou e ; filet intérieur H (aucun) ou G. Position g au pas P : 15 + 11 P µm sur le diamètre (au pas 1 : 0,026 mm). Les positions f et e sont des approximations de la norme. Ces écarts sont bien plus petits que la précision d'une imprimante : ajoutez le jeu mesuré sur votre pièce d'essai avec « Jeu en plus des filets » (en mm sur le diamètre) ou en pourcentage du diamètre, 0,4 % par défaut : il s'ajoute au filet extérieur, la tige.
+          Le jeu de base d'un filet vient de l'écart fondamental de la norme ISO 965-1 : filet extérieur h (aucun), g, f ou e ; filet intérieur H (aucun) ou G. Position g au pas P : 15 + 11 P µm sur le diamètre (au pas 1 : 0,026 mm). Les positions f et e sont des approximations de la norme. Ces écarts sont bien plus petits que la précision d'une imprimante : ajoutez le jeu mesuré sur votre pièce d'essai avec « Jeu en plus des filets » (en mm sur le diamètre) ou en pourcentage du diamètre, 0,2 % par défaut (position h) : il s'ajoute au filet extérieur, la tige.
         </p>
         <label class="clearance">
           <span>Jeu en plus des filets extérieurs (% du diamètre)</span>
           <input type="text" inputMode="decimal" placeholder="0,4" data-testid="threadpct" aria-label="Jeu des filets en pourcentage du diamètre"
-            defaultValue={String(app.settings.threadPct ?? 0.4).replace(".", ",")}
+            defaultValue={String(app.settings.threadPct ?? DEFAULT_THREAD_PCT).replace(".", ",")}
             onBlur={(e) => {
               const t = (e.target as HTMLInputElement).value.trim().replace(",", ".");
               const v = t === "" ? 0 : Number(t);
@@ -429,7 +429,7 @@ function SettingsDialog() {
         <div class="seg-label">Filet extérieur (tige, vis)</div>
         <div class="chips" data-testid="threadfit-ext">
           {EXTERNAL_POSITIONS.map((pos) => (
-            <button key={pos} type="button" class={`chip${(app.settings.threadFit?.ext ?? "g") === pos ? " on" : ""}`} data-testid={`threadfit-ext-${pos}`}
+            <button key={pos} type="button" class={`chip${(app.settings.threadFit?.ext ?? "h") === pos ? " on" : ""}`} data-testid={`threadfit-ext-${pos}`}
               onClick={() => void saveSettings({ threadFit: { ext: pos, int: app.settings.threadFit?.int ?? "H" } }).then((s) => set({ settings: s }))}>{pos}</button>
           ))}
         </div>
@@ -437,7 +437,7 @@ function SettingsDialog() {
         <div class="chips" data-testid="threadfit-int">
           {INTERNAL_POSITIONS.map((pos) => (
             <button key={pos} type="button" class={`chip${(app.settings.threadFit?.int ?? "H") === pos ? " on" : ""}`} data-testid={`threadfit-int-${pos}`}
-              onClick={() => void saveSettings({ threadFit: { ext: app.settings.threadFit?.ext ?? "g", int: pos } }).then((s) => set({ settings: s }))}>{pos}</button>
+              onClick={() => void saveSettings({ threadFit: { ext: app.settings.threadFit?.ext ?? "h", int: pos } }).then((s) => set({ settings: s }))}>{pos}</button>
           ))}
         </div>
       </section>
