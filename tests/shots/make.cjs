@@ -278,6 +278,37 @@ async function main() {
       await snap(p, "sauvegardes-1", ["backup-restore", "backup-now", "storage-info"]);
       await c2.close();
     });
+    await scenario("liaisons", async () => {
+      const c2 = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, locale: "fr-FR" });
+      const p = await L.freshPage(c2);
+      await newProject(p, "Plaque A");
+      await p.evaluate(() => {
+        const d = window.__app.doc;
+        const body = { id: "fb", kind: "primitive", shape: "box", p: { w: 40, d: 40, h: 10 }, pos: [0, 0, 0], axis: "z", mode: "union" };
+        const sk = { id: "fs", kind: "sketch", plane: { origin: [0, 0, 10], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: [[-10, 0], [10, 0]].map((c, i) => ({ id: `fe${i}`, type: "circle", c, r: 5, anchor: true })) };
+        window.__app.doc = { ...d, name: "Plaque A", features: [body, sk], updatedAt: Date.now() };
+      });
+      await p.evaluate(() => window.__saveNow());
+      await newProject(p, "Plaque B");
+      await openSketch(p);
+      const mark = async (c, q) => {
+        await drawCircle(p, c, q);
+        if (!(await p.locator(T("sketch-inspector")).count())) { await click(p, "tool-select"); await skClick(p, q); }
+        await click(p, "sketch-anchor");
+      };
+      await mark([0, -10], [5, -10]); // grid snap: use multiples of 5 mm
+      await mark([0, 10], [5, 10]);
+      await snap(p, "aide-fixation-1", ["sketch-anchor"]);
+      await click(p, "tool-select"); await click(p, "sketch-done"); await settle(p);
+      await click(p, "menu-btn"); await click(p, "menu-links"); await p.waitForSelector(T("link-project"));
+      await p.locator(`${T("link-project")}:has-text("Plaque A")`).first().click(); await p.waitForSelector(T("link-match")); await p.waitForTimeout(400);
+      await click(p, "link-type-pin"); await p.waitForTimeout(300);
+      await p.waitForTimeout(3500); // let the toast of the sketch go
+      await snap(p, "liaisons-1", ["link-match", "link-type-pin"]);
+      await p.locator(T("link-apply")).scrollIntoViewIfNeeded();
+      await snap(p, "liaisons-2", ["link-role-here", "link-param-H", "link-apply"]);
+      await c2.close();
+    });
     await scenario("export", async (p) => {
       await click(p, "menu-btn"); await click(p, "menu-export"); await p.waitForTimeout(400);
       await snap(p, "export-stl-1", ["export-stl", "export-info"]);

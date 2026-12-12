@@ -15,6 +15,8 @@ import { evaluate, usedNames } from "./model/expr";
 import { newId } from "./sketch/entities";
 import { parseStl, type StlMesh } from "./model/stl";
 import { LIBRARY, buildPart, partProblem } from "./model/library";
+import { anchorsOf, matchAnchors, type Anchor, type AnchorMatch } from "./model/anchors";
+import { buildLinkSide, linkById, linkProblem, linksFor, type LinkType } from "./model/links";
 import { boreFace, boreTapFeature, circleFace, headFeature, rodFace, threadFeature, type HeadKind } from "./model/rodparts";
 import * as storage from "./storage";
 import { DEFAULT_SETTINGS, DEFAULT_THREAD_PCT, type ProjectSummary, type UserSettings } from "./storage";
@@ -23,7 +25,7 @@ export interface Selection { faces: number[]; edges: number[]; /** A sketch draw
 export interface EditSession { featureId: string; isNew: boolean; base: DocumentModel }
 export interface SketchSession { featureId: string; isNew: boolean; base: DocumentModel; plane: PlaneDef }
 export interface MeasureState { mode: "distance" | "angle" | "box"; points: Vec3[] }
-export type DialogName = null | "projects" | "export" | "settings" | "help" | "views" | "shapes" | "planes" | "menu" | "variables" | "library" | "tuto" | "backups";
+export type DialogName = null | "projects" | "export" | "settings" | "help" | "views" | "shapes" | "planes" | "menu" | "variables" | "library" | "tuto" | "backups" | "links";
 export interface Toast { id: number; text: string; kind: "info" | "error" | "ok" }
 export type SaveState = "saved" | "saving" | "unsaved" | "error";
 
@@ -873,6 +875,77 @@ export function addLibraryPart(id: string, values: Record<string, number>): stri
   commit(applyBindings(doc));
   set({ dialog: null, fitTick: state.fitTick + 1 });
   toast(`${part.label} ajoutée (variables « ${base}${i}_… »).`, "ok");
+  return null;
+}
+
+// --------------------------------------------------------------------- links --
+
+export interface LinkProject { id: string; name: string; anchors: number }
+export interface LinkPlan {
+  other: DocumentModel;
+  here: Anchor[];
+  there: Anchor[];
+  match: AnchorMatch;
+  /** Links that fit both projects' anchors. */
+  links: LinkType[];
+}
+
+/** Saved projects other than the open one, with how many fixing helpers each carries. */
+export async function linkProjects(): Promise<LinkProject[]> {
+  const out: LinkProject[] = [];
+  for (const p of await storage.listProjects()) {
+    if (p.id === state.doc.id) continue;
+    const d = await storage.loadProject(p.id);
+    if (d) out.push({ id: p.id, name: d.name, anchors: anchorsOf(d).length });
+  }
+  return out;
+}
+
+/** Compares the anchors of the open project with another project's. */
+export async function planLink(otherId: string): Promise<LinkPlan | null> {
+  const other = await storage.loadProject(otherId);
+  if (!other) return null;
+  const here = anchorsOf(state.edit ? state.edit.base : state.doc);
+  const there = anchorsOf(other);
+  const match = matchAnchors(here.filter((a) => !a.problem), there.filter((a) => !a.problem));
+  // anchors with a problem take no part in the match: report them first
+  const bad = [...here, ...there].find((a) => a.problem);
+  const m: AnchorMatch = bad && match.ok ? { ok: false, mapping: [], error: Infinity, reason: bad.problem } : match;
+  const usable = linksFor(here).filter((l) => linksFor(there).some((x) => x.id === l.id));
+  return { other, here, there, match: m, links: m.ok ? usable : [] };
+}
+
+const nextLinkNumber = (doc: DocumentModel) =>
+  1 + Math.max(0, ...(doc.variables ?? []).map((v) => Number(/^liaison(\d+)_/.exec(v.name)?.[1] ?? 0)));
+
+/**
+ * Adds a link to the open project and to another saved project: the male half to one, the female half to the other.
+ * Returns a French error message, or null when done.
+ */
+export async function applyLink(otherId: string, linkId: string, values: Record<string, number>, maleHere: boolean): Promise<string | null> {
+  if (state.edit || state.sketch) return "Terminez d'abord l'opération en cours.";
+  const link = linkById(linkId);
+  if (!link) return "Liaison inconnue.";
+  const plan = await planLink(otherId);
+  if (!plan) return "L'autre projet est introuvable.";
+  if (!plan.match.ok) return plan.match.reason ?? "Les aides fixation ne se correspondent pas.";
+  if (!plan.links.some((l) => l.id === linkId)) return "Cette liaison ne convient pas à la forme des aides fixation.";
+  const here = plan.here;
+  const there = plan.match.mapping.map((j) => plan.there.filter((a) => !a.problem)[j]);
+  const pr = linkProblem(link, here, values) ?? linkProblem(link, there, values);
+  if (pr) return pr;
+  const n = Math.max(nextLinkNumber(state.doc), nextLinkNumber(plan.other));
+  const side = (anchors: Anchor[], role: "male" | "female") => buildLinkSide(link, role, anchors, values, `liaison${n}_${role === "male" ? "male" : "femelle"}`);
+  const mine = side(here, maleHere ? "male" : "female");
+  const theirs = side(there, maleHere ? "female" : "male");
+  const extend = (d: DocumentModel, b: { features: Feature[]; variables: Variable[] }) =>
+    applyBindings({ ...d, variables: [...(d.variables ?? []), ...b.variables], features: [...d.features, ...b.features], updatedAt: Date.now() });
+  const saved = await storage.saveProject(extend(plan.other, theirs), { force: true });
+  if (!saved) return "L'autre projet n'a pas pu être enregistré : rien n'a été modifié.";
+  commit(extend(state.doc, mine));
+  await refreshProjects();
+  set({ dialog: null });
+  toast(`Liaison « ${link.label} » ajoutée à ce projet et à « ${plan.other.name} ».`, "ok");
   return null;
 }
 

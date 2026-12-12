@@ -4,17 +4,19 @@ import { EXTERNAL_POSITIONS, INTERNAL_POSITIONS } from "../model/threads";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   closeProject, duplicateProject, engine, openIds, installApp, exportProjectText, importProjectText, newProject, openProject, openSketch, removeProject, requestView,
-  set, setFilament, addLibraryPart, listBackups, restoreBackup, restoreDraft, discardDraft, saveNow, importReference, clearReference, setVariables, variableUses, startPrimitive, state, toast, useApp, type ViewName, refreshProjects,
+  set, setFilament, addLibraryPart, listBackups, restoreBackup, restoreDraft, discardDraft, saveNow, linkProjects, planLink, applyLink, type LinkPlan, type LinkProject, importReference, clearReference, setVariables, variableUses, startPrimitive, state, toast, useApp, type ViewName, refreshProjects,
 } from "../app";
 import { PLANES } from "../model/doc";
 import { LIBRARY, categoryOf, type PartCategory } from "../model/library";
+import { anchorsOf } from "../model/anchors";
+import { linkById } from "../model/links";
 import { evaluate } from "../model/expr";
 import type { Variable } from "../model/types";
 import { DEFAULT_FILAMENTS, PRINTERS, type FilamentProfile } from "../model/profiles";
 import { DEFAULT_THREAD_PCT, saveSettings, storageInfo, type BackupInfo, type StorageInfo } from "../storage";
 import { Btn, Sheet } from "./components";
 import {
-  IVar, IClose, ICamera, ICone, ICopy, ICube, ICylinder, IDownload, IFolder, IHelp, IPlus, ISettings, ISphere, IStar, ITrash, IUpload, IWarn, ICheck,
+  IVar, ILink, IClose, ICamera, ICone, ICopy, ICube, ICylinder, IDownload, IFolder, IHelp, IPlus, ISettings, ISphere, IStar, ITrash, IUpload, IWarn, ICheck,
 } from "./icons";
 import { viewerInstance } from "./ViewerPane";
 
@@ -36,6 +38,7 @@ export function Dialogs() {
     case "library": return <LibraryDialog />;
     case "tuto": return <TutoDialog />;
     case "backups": return <BackupsDialog />;
+    case "links": return <LinksDialog />;
     default: return null;
   }
 }
@@ -96,7 +99,7 @@ function MenuSheet() {
   const app = useApp();
   const [confirmDelete, setConfirmDelete] = useState(false);
   useEffect(() => { void refreshProjects(); }, []);
-  const go = (d: "projects" | "export" | "settings" | "help" | "variables" | "library") => set({ dialog: d });
+  const go = (d: "projects" | "export" | "settings" | "help" | "variables" | "library" | "links") => set({ dialog: d });
   return (
     <Sheet title="Menu" onClose={close} testId="menu-sheet">
       <div class="seg-label">Projets ouverts</div>
@@ -126,6 +129,7 @@ function MenuSheet() {
         <button class="list-item row-i" onClick={() => go("projects")} data-testid="menu-projects"><IFolder /><span><b>Projets</b><small>Tous les projets enregistrés : ouvrir, dupliquer, importer</small></span></button>
         <button class="list-item row-i" onClick={() => go("export")} data-testid="menu-export"><IDownload /><span><b>Exporter</b><small>Fichier STL pour l'impression, image, projet</small></span></button>
         <button class="list-item row-i" onClick={() => go("variables")} data-testid="menu-variables"><IVar /><span><b>Variables</b><small>Noms et formules pour piloter les cotes{(state.doc.variables ?? []).length ? ` · ${(state.doc.variables ?? []).length}` : ""}</small></span></button>
+        <button class="list-item row-i" onClick={() => go("links")} data-testid="menu-links"><ILink /><span><b>Liaisons entre projets</b><small>Fixer deux pièces entre elles à partir des aides fixation</small></span></button>
         <button class="list-item row-i" onClick={() => go("library")} data-testid="menu-library"><IPlus /><span><b>Bibliothèque et STL</b><small>Pièces paramétriques, STL de référence{state.reference ? ` · ${state.reference.name}` : ""}</small></span></button>
         <button class="list-item row-i" onClick={() => go("settings")} data-testid="menu-settings"><ISettings /><span><b>Filament et imprimante</b><small>{filamentName(state.doc.settings.filamentId)} · {PRINTERS[0].name}</small></span></button>
         {app.canInstall && (
@@ -548,6 +552,96 @@ function LibraryDialog() {
         <p class="hint" data-testid="stl-info">
           {ref.name} · {ref.mesh.triangles} triangles · {r(ref.mesh.bbox.max[0] - ref.mesh.bbox.min[0])} × {r(ref.mesh.bbox.max[1] - ref.mesh.bbox.min[1])} × {r(ref.mesh.bbox.max[2] - ref.mesh.bbox.min[2])} mm · volume {r(ref.mesh.volume / 1000)} cm³ (fiable si le maillage est fermé)
         </p>
+      )}
+    </Sheet>
+  );
+}
+
+/** Links between the open project and another saved one, from the fixing helpers ("aides fixation") drawn in both. */
+function LinksDialog() {
+  const app = useApp();
+  const [projects, setProjects] = useState<LinkProject[] | null>(null);
+  const [otherId, setOtherId] = useState<string | null>(null);
+  const [plan, setPlan] = useState<LinkPlan | null>(null);
+  const [linkId, setLinkId] = useState("");
+  const [vals, setVals] = useState<Record<string, string>>({});
+  const [maleHere, setMaleHere] = useState(true);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const here = anchorsOf(app.doc);
+  useEffect(() => { void linkProjects().then(setProjects); }, []);
+  const choose = async (id: string) => {
+    setOtherId(id); setError(""); setVals({});
+    const p = await planLink(id);
+    setPlan(p);
+    setLinkId(p?.links[0]?.id ?? "");
+  };
+  const link = linkById(linkId);
+  const val = (k: string, d: number) => vals[k] ?? String(d).replace(".", ",");
+  const apply = async () => {
+    if (!link || !otherId) return;
+    const v: Record<string, number> = {};
+    for (const p of link.params) v[p.key] = Number(val(p.key, p.value).replace(",", "."));
+    setBusy(true);
+    const err = await applyLink(otherId, link.id, v, maleHere);
+    setBusy(false);
+    if (err) setError(err);
+  };
+  return (
+    <Sheet title="Liaisons entre projets" onClose={close} wide testId="links-dialog">
+      <p class="hint">Dans chaque projet, dessinez des formes (rond, rectangle, triangle…) à la même distance les unes des autres, puis touchez <b>Fixation</b> dans l'esquisse : ce sont les aides fixation. Ici, choisissez l'autre projet : si les espacements sont les mêmes, les fixations qui conviennent à ces formes sont proposées, et ajoutées dans les deux projets.</p>
+      <h4>Ce projet : {here.length} aide{here.length > 1 ? "s" : ""} fixation</h4>
+      <div class="list" data-testid="link-anchors-here">
+        {here.map((a) => <div key={a.id} class="list-item"><b>{a.label}</b><span>{a.problem ?? `en (${Math.round(a.center[0] * 100) / 100} ; ${Math.round(a.center[1] * 100) / 100}), niveau Z ${Math.round(a.center[2] * 100) / 100}`}</span></div>)}
+        {!here.length && <p class="hint" data-testid="link-none-here">Aucune aide fixation ici. Ouvrez une esquisse sur la face du dessus, dessinez une forme, sélectionnez-la et touchez « Fixation ».</p>}
+      </div>
+      <h4>Autre projet</h4>
+      <div class="list" data-testid="link-projects">
+        {(projects ?? []).map((p) => (
+          <button key={p.id} class={`list-item${p.id === otherId ? " current" : ""}`} onClick={() => void choose(p.id)} data-testid="link-project">
+            <b>{p.name}</b><span>{p.anchors} aide{p.anchors > 1 ? "s" : ""} fixation</span>
+          </button>
+        ))}
+        {projects && !projects.length && <p class="hint">Aucun autre projet enregistré. Créez-en un depuis le menu Projets.</p>}
+      </div>
+      {plan && (
+        <>
+          <p class={plan.match.ok ? "hint" : "error"} data-testid="link-match" data-ok={plan.match.ok ? "1" : "0"}>
+            {plan.match.ok
+              ? `Mêmes espacements dans les deux projets (écart au plus ${String(Math.round(plan.match.error * 100) / 100).replace(".", ",")} mm).`
+              : plan.match.reason}
+          </p>
+          {plan.match.ok && !plan.links.length && <p class="error">Aucune fixation ne convient à ces formes.</p>}
+          {plan.links.length > 0 && (
+            <>
+              <h4>Fixations possibles</h4>
+              <div class="list">
+                {plan.links.map((l) => (
+                  <button key={l.id} class={`list-item${l.id === linkId ? " current" : ""}`} onClick={() => { setLinkId(l.id); setVals({}); setError(""); }} data-testid={`link-type-${l.id}`}>
+                    <b>{l.label}</b><span>{l.note}</span>
+                  </button>
+                ))}
+              </div>
+              {link && (
+                <>
+                  <div class="chip-group" data-testid="link-roles">
+                    <button class={`chip${maleHere ? " on" : ""}`} onClick={() => setMaleHere(true)} data-testid="link-role-here">Ici : {link.maleLabel.toLowerCase()}</button>
+                    <button class={`chip${!maleHere ? " on" : ""}`} onClick={() => setMaleHere(false)} data-testid="link-role-there">Ici : {link.femaleLabel.toLowerCase()}</button>
+                  </div>
+                  <p class="hint">Dans « {plan.other.name} » : {(maleHere ? link.femaleLabel : link.maleLabel).toLowerCase()}. Les tailles viennent des formes dessinées dans chaque projet ; la valeur ci-dessous s'ajoute côté logement. Aucun jeu n'est inventé : saisissez celui que vous avez mesuré.</p>
+                  {link.params.map((p) => (
+                    <label class="row" key={p.key}>
+                      <span class="grow">{p.label}</span>
+                      <input type="text" inputMode="decimal" value={val(p.key, p.value)} onInput={(e) => { setVals({ ...vals, [p.key]: (e.target as HTMLInputElement).value }); setError(""); }} data-testid={`link-param-${p.key}`} />
+                    </label>
+                  ))}
+                  {error && <p class="error" data-testid="link-error">{error}</p>}
+                  <Btn primary onClick={() => void apply()} disabled={busy} testId="link-apply"><ILink size={18} />Créer la liaison dans les deux projets</Btn>
+                </>
+              )}
+            </>
+          )}
+        </>
       )}
     </Sheet>
   );

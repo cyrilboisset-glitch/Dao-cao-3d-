@@ -34,6 +34,7 @@ export const IPoly = mk(<path d="m12 3 8 6-3 10H7L4 9z" />);
 export const IEllipse = mk(<ellipse cx="12" cy="12" rx="9" ry="5.5" />);
 export const ICorner = mk(<><path d="M5 20V9a5 5 0 0 1 5-5h9" /></>);
 export const ISelect = mk(<path d="m5 3 14 8-6 2-2 6z" />);
+export const ILink = mk(<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />);
 export const IGrid = mk(<><path d="M4 4h16v16H4zM4 9.33h16M4 14.66h16M9.33 4v16M14.66 4v16" /></>);
 export const IMagnet = mk(<><path d="M6 3v8a6 6 0 0 0 12 0V3h-4v8a2 2 0 0 1-4 0V3z" /></>);
 export const IMore = mk(<><circle cx="12" cy="5" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="12" cy="19" r="1.2" /></>);

@@ -131,7 +131,7 @@ export function analyzeProfile(entities: SketchEntity[]): ProfileAnalysis {
   const loops: Loop[] = [];
   const openSegs: Seg[] = [];
   for (const e of entities) {
-    if (e.construction) continue; // helper geometry is never extruded
+    if (e.construction || e.anchor) continue; // helper and fixing-helper geometry is never extruded
     switch (e.type) {
       case "circle":
         if (e.r > 1e-6) loops.push({ kind: "circle", c: e.c, r: e.r });

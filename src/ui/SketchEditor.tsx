@@ -20,7 +20,7 @@ import { dist, round, sub } from "../sketch/geometry";
 import { Btn, ParamField, Sheet, Toggle, parseNum } from "./components";
 import { ConstraintsSheet, elementsOf } from "./ConstraintsSheet";
 import {
-  IArc, ICheck, ICircle, ICorner, IClose, IEllipse, IFit, IGrid, IHelp, ILine, IMagnet, IPoly, IRect, IRedo, ISelect, ISettings, ITrash, IUndo,
+  IArc, ICheck, ICircle, ICorner, IClose, IEllipse, IFit, IGrid, IHelp, ILine, ILink, IMagnet, IPoly, IRect, IRedo, ISelect, ISettings, ITrash, IUndo,
 } from "./icons";
 
 type Tool = "select" | "line" | "rect" | "circle" | "arc" | "polygon" | "ellipse" | "corner";
@@ -337,9 +337,9 @@ export function SketchEditor() {
     // entities
     for (const e of ents) {
       const sel = e.id === selRef.current;
-      ctx.strokeStyle = sel ? "#ff8a1f" : e.construction ? "#7f93bd" : "#d6e4ff";
+      ctx.strokeStyle = sel ? "#ff8a1f" : e.anchor ? "#3ddc97" : e.construction ? "#7f93bd" : "#d6e4ff";
       ctx.lineWidth = sel ? 3 : 2;
-      ctx.setLineDash(e.construction ? [8, 6] : []);
+      ctx.setLineDash(e.anchor ? [3, 5] : e.construction ? [8, 6] : []);
       for (const path of entityPaths(e)) {
         ctx.beginPath();
         path.pts.forEach((p, i) => { const [sx, sy] = toScreen(p); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
@@ -746,7 +746,14 @@ export function SketchEditor() {
   const toggleConstruction = () => {
     const id = selRef.current;
     if (!id) return;
-    setEntities(entitiesRef.current.map((e) => (e.id === id ? { ...e, construction: !e.construction } : e)));
+    setEntities(entitiesRef.current.map((e) => (e.id === id ? { ...e, construction: !e.construction, anchor: false } : e)));
+  };
+
+  /** Fixing-helper toggle: the shape marks where a link to another project goes (never extruded). */
+  const toggleAnchor = () => {
+    const id = selRef.current;
+    if (!id) return;
+    setEntities(entitiesRef.current.map((e) => (e.id === id ? { ...e, anchor: !e.anchor, construction: false } : e)));
   };
 
   const done = () => {
@@ -808,6 +815,7 @@ export function SketchEditor() {
           <button class="tool" onClick={redo} disabled={!future.current.length} data-testid="sketch-redo" aria-label="Refaire"><IRedo size={22} /><span>Refaire</span></button>
           <button class="tool" onClick={deleteSelected} disabled={!selectedId} data-testid="sketch-delete" aria-label="Supprimer la forme"><ITrash size={22} /><span>Supprimer</span></button>
           <button class={`tool${selected?.construction ? " on" : ""}`} onClick={toggleConstruction} disabled={!selectedId} aria-pressed={!!selected?.construction} data-testid="sketch-construction" title="Forme d'aide : visible mais jamais extrudée"><IGrid size={22} /><span>Aide</span></button>
+          <button class={`tool${selected?.anchor ? " on" : ""}`} onClick={toggleAnchor} disabled={!selectedId} aria-pressed={!!selected?.anchor} data-testid="sketch-anchor" title="Aide fixation : repère de liaison avec un autre projet, jamais extrudé"><ILink size={22} /><span>Fixation</span></button>
           <button class={`tool${gridOn ? " on" : ""}`} onClick={() => setGridOn(!gridOn)} aria-pressed={gridOn} data-testid="toggle-grid"><IGrid size={22} /><span>Grille</span></button>
           <button class={`tool${snapOn ? " on" : ""}`} onClick={() => setSnapOn(!snapOn)} aria-pressed={snapOn} data-testid="toggle-snap"><IMagnet size={22} /><span>Accroche</span></button>
           <button class={`tool${cons.length ? " on" : ""}`} onClick={() => setConsSheet(true)} data-testid="sketch-constraints" title="Contraintes : horizontal, parallèle, même longueur…"><IMagnet size={22} /><span>Contraintes{cons.length ? ` (${cons.length})` : ""}</span></button>

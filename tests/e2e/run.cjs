@@ -1909,6 +1909,84 @@ endsolid c`);
       await click(p, "edit-cancel"); await settle(p);
     }
 
+    section("Liaisons entre deux projets");
+    {
+      // 1. the "Fixation" button of the sketch: the shape stays out of the profile and is flagged
+      await click(p, "menu-btn"); await click(p, "menu-new-project"); await settle(p);
+      await click(p, "tool-sketch"); await click(p, "plane-top");
+      const cvl = await p.locator(T("sketch-canvas")).boundingBox();
+      await p.mouse.click(cvl.x + cvl.width * 0.35, cvl.y + cvl.height * 0.35);
+      await p.mouse.click(cvl.x + cvl.width * 0.65, cvl.y + cvl.height * 0.6);
+      await p.waitForTimeout(200);
+      check("aide fixation : avant, la forme fait un contour fermé", /1 contour/.test(await p.locator(T("sketch-profile-state")).innerText()));
+      await click(p, "sketch-anchor");
+      await p.waitForTimeout(200);
+      check("aide fixation : le bouton Fixation est enfoncé et la forme n'est plus un contour à extruder",
+        await p.locator(T("sketch-anchor")).getAttribute("aria-pressed") === "true" && /Aucun contour/.test(await p.locator(T("sketch-profile-state")).innerText()));
+      await click(p, "tool-select");
+      await click(p, "sketch-done");
+      await settle(p);
+      check("aide fixation : l'esquisse enregistre la forme avec son drapeau, sans extrusion",
+        await p.evaluate(() => { const f = window.__app.doc.features; return f.length === 1 && f[0].kind === "sketch" && f[0].entities.length === 1 && f[0].entities[0].anchor === true; }));
+      check("aide fixation : aucune pièce n'est créée", (await mesh(p)) === null);
+
+      // 2. two plates with two anchors each, same spacing but turned by 90°
+      const plate = async (name, pts) => {
+        await click(p, "menu-btn"); await click(p, "menu-new-project"); await settle(p);
+        await p.evaluate(([nm, centres]) => {
+          const d = window.__app.doc;
+          const body = { id: "fb", kind: "primitive", shape: "box", p: { w: 40, d: 40, h: 10 }, pos: [0, 0, 0], axis: "z", mode: "union" };
+          const sk = { id: "fs", kind: "sketch", plane: { origin: [0, 0, 10], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: centres.map((c, i) => ({ id: `fe${i}`, type: "circle", c, r: 2, anchor: true })) };
+          window.__app.doc = { ...d, name: nm, features: [body, sk], updatedAt: Date.now() };
+        }, [name, pts]);
+        await p.evaluate(() => window.__saveNow());
+        await p.waitForFunction(() => window.__app.saveState === "saved", null, { timeout: 10000 });
+      };
+      await plate("Plaque A", [[-8, 0], [8, 0]]);
+      await plate("Plaque B", [[0, -8], [0, 8]]);
+      await plate("Plaque C", [[0, -9], [0, 9]]);
+      await click(p, "menu-btn"); await click(p, "menu-links"); await p.waitForSelector(T("link-project"), { timeout: 8000 });
+      check("liaisons : les aides fixation de ce projet sont listées", await p.locator(`${T("link-anchors-here")} .list-item`).count() === 2);
+      const pickProject = async (name) => { await p.locator(`${T("link-project")}:has-text("${name}")`).first().click(); await p.waitForSelector(T("link-match"), { timeout: 8000 }); await p.waitForTimeout(300); };
+      await pickProject("Plaque A");
+      check("liaisons : espacement différent (18 mm contre 16 mm) refusé avec un message",
+        await p.locator(T("link-match")).getAttribute("data-ok") === "0" && /espacements/.test(await p.locator(T("link-match")).innerText()) && await p.locator(T("link-apply")).count() === 0);
+      // go back to B and link with A
+      await p.keyboard.press("Escape");
+      await p.waitForTimeout(300);
+      await click(p, "menu-btn"); await click(p, "menu-projects");
+      await p.locator(`${T("project-item")}:has-text("Plaque B")`).first().locator("button.grow").click();
+      await settle(p);
+      check("liaisons : le projet B est ouvert", await p.evaluate(() => window.__app.doc.name) === "Plaque B");
+      await click(p, "menu-btn"); await click(p, "menu-links"); await p.waitForSelector(T("link-project"), { timeout: 8000 });
+      await pickProject("Plaque A");
+      check("liaisons : mêmes espacements, plaque tournée de 90° : acceptée", await p.locator(T("link-match")).getAttribute("data-ok") === "1", await p.locator(T("link-match")).innerText());
+      check("liaisons : les fixations de rond sont proposées (pion, aimants, vis et insert…)",
+        await p.locator(T("link-type-pin")).count() === 1 && await p.locator(T("link-type-magnets")).count() === 1 && await p.locator(T("link-type-screw-insert")).count() === 1 && await p.locator(T("link-type-tenon")).count() === 0);
+      await click(p, "link-type-pin");
+      await p.fill(T("link-param-H"), "5");
+      await click(p, "link-apply");
+      await p.waitForFunction(() => window.__app.dialog === null, null, { timeout: 20000 });
+      await settle(p);
+      const mb = await mesh(p);
+      check("liaisons : ce projet porte les deux pions Ø4 × 5 (volume de la plaque + 2·π·4·5)", mb && approx(mb.volume, 16000 + 2 * Math.PI * 4 * 5, 1e-3), mb && mb.volume);
+      check("liaisons : variables liaison1_male_… créées", await p.evaluate(() => (window.__app.doc.variables || []).some((v) => v.name === "liaison1_male_H")));
+      // the other project received the female half
+      await click(p, "menu-btn"); await click(p, "menu-projects");
+      await p.locator(`${T("project-item")}:has-text("Plaque A")`).first().locator("button.grow").click();
+      await settle(p);
+      const ma = await mesh(p);
+      check("liaisons : l'autre projet porte les deux logements Ø4 × 6 (volume de la plaque − 2·π·4·6)", ma && approx(ma.volume, 16000 - 2 * Math.PI * 4 * 6, 1e-3), ma && ma.volume);
+      check("liaisons : variables liaison1_femelle_… créées dans l'autre projet", await p.evaluate(() => (window.__app.doc.variables || []).some((v) => v.name === "liaison1_femelle_jeu")));
+      check("liaisons : l'ancienne version de l'autre projet est gardée en copie de secours", await (async () => {
+        await click(p, "menu-btn"); await click(p, "menu-projects"); await click(p, "project-backups");
+        await p.waitForSelector(T("backup-item"), { timeout: 5000 });
+        const ok = await p.locator(T("backup-item")).count() >= 1;
+        await p.keyboard.press("Escape");
+        return ok;
+      })());
+    }
+
     section("Glossaire et tutoriels");
     {
       await click(p, "menu-btn");

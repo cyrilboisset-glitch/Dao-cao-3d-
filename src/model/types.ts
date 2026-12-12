@@ -16,6 +16,8 @@ export interface PlaneDef {
 export type SketchEntity = SketchShape & {
   /** Helper geometry: drawn dashed, snappable, but never part of the profile that gets extruded. */
   construction?: boolean;
+  /** Fixing helper ("aide fixation"): like a helper it is never extruded, and it marks where a link to another project goes. */
+  anchor?: boolean;
 };
 
 type SketchShape =

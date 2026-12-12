@@ -794,6 +794,43 @@ export const PAGES: TutoPage[] = [
     see: ["projets", "export-projet"],
   },
   {
+    id: "aide-fixation", cat: "esquisse", title: "Aide fixation : repérer où fixer deux pièces", summary: "Marquer une forme comme repère de liaison avec un autre projet.",
+    where: "Esquisse → sélectionnez une forme → bouton **Fixation**.",
+    steps: [
+      "Ouvrez une esquisse sur la **face du dessus** de la pièce (une fixation se pose sur le dessus).",
+      "Dessinez la forme qui marque l'emplacement : un **rond**, un **rectangle**, un **triangle** ou un **polygone**.",
+      "Sélectionnez-la et touchez **Fixation**. Elle passe en vert pointillé : elle est visible et accrochable, mais **jamais extrudée**, comme une aide.",
+      "Refaites la même chose dans l'autre projet, avec les mêmes **espacements** entre les formes.",
+      "Le menu **Liaisons entre projets** propose alors les fixations qui conviennent à ces formes.",
+    ],
+    tips: [
+      "Un bouton **Aide** garde une forme visible sans l'extruder, mais sans valeur de liaison : **Fixation** est un autre drapeau, exclusif de **Aide**.",
+      "Seules les formes fermées comptent : une ligne ouverte ou un arc seul n'est pas une aide fixation.",
+      "Les formes dessinées sur une face tournée vers le bas sont signalées : posez-les sur le dessus de la pièce.",
+    ],
+    shots: [{ img: "aide-fixation-1", caption: "Deux ronds marqués « Fixation » dans une esquisse." }],
+    see: ["liaisons", "aide-forme"],
+  },
+  {
+    id: "liaisons", cat: "projets", title: "Liaisons entre deux projets", summary: "Fixer deux pièces d'un projet à l'autre : pion, aimants, vis, tenon, queue d'aronde…",
+    where: "Menu ☰ → **Liaisons entre projets**.",
+    steps: [
+      "Dans chaque projet, marquez les emplacements avec des **aides fixation** (voir la page précédente), à la même distance les unes des autres.",
+      "Ouvrez le projet à équiper, puis **Liaisons entre projets** et touchez l'**autre projet** dans la liste.",
+      "L'application compare les **espacements** entre les formes : la disposition peut être déplacée, tournée ou retournée (la seconde pièce se retourne à l'assemblage). Un écart de plus de 0,15 mm est refusé avec un message.",
+      "Elle propose les **fixations qui conviennent aux formes** : un rond donne pion, aimants, vis et insert, vis et écrou captif, quart de tour ; un rectangle donne tenon et mortaise, queue d'aronde, coulisse en T ; toutes les formes, triangle compris, donnent un tenon et un logement de même forme.",
+      "Choisissez la fixation, **qui est mâle ici** (l'autre projet reçoit la moitié femelle), saisissez les valeurs, puis **Créer la liaison dans les deux projets**.",
+      "Chaque projet reçoit sa moitié, avec des variables **liaison1_male_…** et **liaison1_femelle_…** modifiables dans le menu Variables.",
+    ],
+    tips: [
+      "Les tailles viennent des formes dessinées dans chaque projet. Aucun jeu n'est inventé : il vaut 0 tant que vous n'avez pas saisi celui de votre pièce d'essai.",
+      "L'ancienne version de l'autre projet est gardée dans ses **Sauvegardes automatiques** : vous pouvez la restaurer.",
+      "Les fixations se posent sur le dessus des pièces. Les charnières et les crémaillères ne sont pas encore proposées.",
+    ],
+    shots: [{ img: "liaisons-1", caption: "L'autre projet choisi, mêmes espacements, fixations proposées." }, { img: "liaisons-2", caption: "Réglages et création de la liaison." }],
+    see: ["aide-fixation", "fixations", "sauvegardes"],
+  },
+  {
     id: "export-stl", cat: "projets", title: "Exporter en STL pour l'impression", summary: "Le fichier à envoyer à votre trancheur.",
     where: "Menu ☰ → **Exporter**.",
     steps: [
