@@ -1510,8 +1510,8 @@ endsolid c`);
       const minor = 5 - 0.61343 * 1.5;
       check("filet : pas M10 reconnu (1,5 mm)", await p.evaluate(() => { const f = window.__app.doc.features.find((x) => x.kind === "thread"); return !!f && Math.abs(f.pitch - 1.5) < 1e-9; }));
       check("filet : volume entre l'âme et la tige lisse, étanche", th && th.watertight && th.volume < Math.PI * 5 * 5 * 12 - 1 && th.volume > Math.PI * minor * minor * 12, th && th.volume);
-      check("filet : jeu ISO 965 proposé, position g par défaut",
-        await p.locator(T("thread-fit-pos")).count() === 1 && await p.evaluate(() => { const f = window.__app.doc.features.find((x) => x.kind === "thread"); return !!f && !!f.fit && f.fit.pos === "g"; }));
+      check("filet : jeu ISO 965 proposé, position h et 0,2 % par défaut",
+        await p.locator(T("thread-fit-pos")).count() === 1 && await p.evaluate(() => { const f = window.__app.doc.features.find((x) => x.kind === "thread"); return !!f && !!f.fit && f.fit.pos === "h" && Math.abs(f.fit.pct - 0.2) < 1e-9; }));
       // wide profiles: the chips of the standard sizes of this diameter and the profile selector
       check("filet : tailles normalisées M10 et Tr10×2 proposées, profils au choix",
         await p.locator(T("thread-spec-M10")).count() === 1 && await p.locator(T("thread-spec-Tr10x2")).count() === 1 && await p.locator(T("thread-profile")).count() === 1);
