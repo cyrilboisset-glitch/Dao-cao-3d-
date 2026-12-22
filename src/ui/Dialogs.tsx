@@ -4,7 +4,7 @@ import { EXTERNAL_POSITIONS, INTERNAL_POSITIONS } from "../model/threads";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   closeProject, duplicateProject, engine, openIds, installApp, exportProjectText, importProjectText, newProject, openProject, openSketch, removeProject, requestView,
-  set, setFilament, addLibraryPart, listBackups, restoreBackup, restoreDraft, discardDraft, saveNow, linkProjects, planLink, applyLink, type LinkPlan, type LinkProject, importReference, openStl, clearReference, setVariables, variableUses, startPrimitive, state, toast, useApp, type ViewName, refreshProjects,
+  set, setFilament, addLibraryPart, listBackups, restoreBackup, restoreDraft, discardDraft, saveNow, linkProjects, planLink, applyLink, type LinkPlan, type LinkProject, importReference, openStl, updateApp, type UpdateStatus, clearReference, setVariables, variableUses, startPrimitive, state, toast, useApp, type ViewName, refreshProjects,
 } from "../app";
 import { PLANES } from "../model/doc";
 import { LIBRARY, categoryOf, type PartCategory } from "../model/library";
@@ -16,7 +16,7 @@ import { DEFAULT_FILAMENTS, PRINTERS, type FilamentProfile } from "../model/prof
 import { DEFAULT_THREAD_PCT, saveSettings, storageInfo, type BackupInfo, type StorageInfo } from "../storage";
 import { Btn, Sheet } from "./components";
 import {
-  IVar, ILink, IClose, ICamera, ICone, ICopy, ICube, ICylinder, IDownload, IFolder, IHelp, IPlus, ISettings, ISphere, IStar, ITrash, IUpload, IWarn, ICheck,
+  IVar, ILink, IClose, ICamera, ICone, ICopy, ICube, ICylinder, IDownload, IFolder, IHelp, IPlus, ISettings, ISphere, IStar, ITrash, IUpload, IWarn, ICheck, IRefresh,
 } from "./icons";
 import { viewerInstance } from "./ViewerPane";
 
@@ -95,10 +95,22 @@ function ViewsSheet() {
   );
 }
 
+const BUILD = new Date(__BUILD_DATE__).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+const UPDATE_TEXT: Record<UpdateStatus, string> = {
+  idle: `Version du ${BUILD} · toucher pour chercher une nouvelle version`,
+  checking: "Recherche d'une nouvelle version…",
+  downloading: "Nouvelle version trouvée, téléchargement…",
+  reloading: "Redémarrage sur la nouvelle version…",
+  current: `Vous avez la dernière version (${BUILD}).`,
+  offline: "Impossible de joindre le serveur : vérifiez la connexion, puis réessayez.",
+  failed: "Le téléchargement a échoué : réessayez avec une meilleure connexion.",
+};
+
 function MenuSheet() {
   const app = useApp();
   const [confirmDelete, setConfirmDelete] = useState(false);
   useEffect(() => { void refreshProjects(); }, []);
+  const [update, setUpdate] = useState<UpdateStatus>("idle");
   const go = (d: "projects" | "export" | "settings" | "help" | "variables" | "library" | "links") => set({ dialog: d });
   const stlRef = useRef<HTMLInputElement>(null);
   const onStl = async (e: Event) => {
@@ -146,6 +158,11 @@ function MenuSheet() {
         )}
         <button class="list-item row-i" onClick={() => set({ dialog: "tuto", tutoPage: null })} data-testid="menu-tuto"><IHelp /><span><b>Tutoriels et glossaire</b><small>Une page avec captures d'écran pour chaque fonction</small></span></button>
         <button class="list-item row-i" onClick={() => go("help")} data-testid="menu-help"><IHelp /><span><b>Aide</b><small>Gestes et raccourcis</small></span></button>
+        {location.protocol !== "file:" && (
+          <button class="list-item row-i" onClick={() => void updateApp(setUpdate)} disabled={update === "checking" || update === "downloading" || update === "reloading"} data-testid="menu-update" data-status={update}>
+            <IRefresh /><span><b>Mise à jour</b><small data-testid="update-status">{UPDATE_TEXT[update]}</small></span>
+          </button>
+        )}
       </div>
     </Sheet>
   );

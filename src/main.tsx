@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { App } from "./ui/App";
 import { boot, engine, saveNow, set, state } from "./app";
+import { setRegistration } from "./update";
 import "./styles.css";
 
 render(<App />, document.getElementById("root")!);
@@ -15,6 +16,7 @@ if ("serviceWorker" in navigator && import.meta.env.PROD && location.protocol !=
   engine.ready
     .then(() => navigator.serviceWorker.register("./sw.js"))
     .then((reg) => {
+      setRegistration(reg);
       // a new worker installing while an old one controls the page = a newer version has been published
       reg.addEventListener("updatefound", () => {
         const w = reg.installing;

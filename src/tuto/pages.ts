@@ -111,15 +111,16 @@ export const PAGES: TutoPage[] = [
   },
   {
     id: "hors-ligne", cat: "base", title: "Installer, hors ligne, mise à jour", summary: "Utiliser l'application sans internet.",
-    where: "Menu ☰ → **Installer l'application** (si proposé).",
+    where: "Menu ☰ → **Installer l'application** (si proposé) et **Mise à jour** (tout en bas).",
     steps: [
       "Ouvrez l'application une première fois avec du réseau : elle se télécharge entièrement (environ 24 Mo).",
       "Installez-la : dans Chrome, menu ⋮ → **Installer l'application** ; sur PC, icône d'installation dans la barre d'adresse.",
       "Ensuite, elle fonctionne **sans réseau** : calcul, dessin, export, tout est local.",
       "Quand une nouvelle version est prête, une bannière **Nouvelle version disponible** apparaît : touchez **Mettre à jour**. Votre projet est enregistré avant le rechargement.",
+      "Pour vérifier vous-même : menu ☰ → **Mise à jour**. S'il y a une nouvelle version, elle est téléchargée et l'application redémarre ; sinon elle indique que vous avez la dernière.",
     ],
-    tips: ["Le menu **Aide** affiche la date de la version installée."],
-    shots: [{ img: "hors-ligne-1", caption: "Le menu principal : l'entrée « Installer l'application » apparaît quand le navigateur la propose." }],
+    tips: ["La ligne **Mise à jour** du menu affiche la date de la version installée.", "Juste après une publication, le serveur peut mettre une dizaine de minutes à proposer la nouvelle version."],
+    shots: [{ img: "hors-ligne-1", caption: "Le bouton « Mise à jour », en bas du menu principal." }],
     see: ["projets", "aide"],
   },
 

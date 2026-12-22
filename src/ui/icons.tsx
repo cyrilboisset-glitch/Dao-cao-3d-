@@ -4,6 +4,7 @@ type P = { size?: number };
 const base = (size = 22) => ({ width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 1.8, "stroke-linecap": "round" as const, "stroke-linejoin": "round" as const, "aria-hidden": true });
 const mk = (d: JSX.Element) => ({ size }: P) => <svg {...base(size)}>{d}</svg>;
 
+export const IRefresh = mk(<><path d="M20 12a8 8 0 1 1-2.3-5.6" /><path d="M20 4v5h-5" /></>);
 export const IUndo = mk(<><path d="M9 14 4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></>);
 export const IRedo = mk(<><path d="m15 14 5-5-5-5" /><path d="M20 9H10a6 6 0 0 0 0 12h3" /></>);
 export const IMenu = mk(<><path d="M4 6h16M4 12h16M4 18h16" /></>);

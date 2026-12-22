@@ -36,6 +36,8 @@ npm run build        # build de production dans dist/ (inclut le service worker 
 npm run preview      # sert dist/
 ```
 
+Pour passer à une nouvelle version : bannière « Mettre à jour », ou menu ☰ → **Mise à jour**.
+
 ### Installer sur le téléphone / la tablette
 
 Une PWA ne s'installe qu'en **HTTPS** (ou `localhost`). Le plus simple : GitHub Pages.

@@ -2229,6 +2229,28 @@ endsolid c`);
       await off.click(T("update-later"));
       check("« Plus tard » masque la bannière", await off.locator(T("update-banner")).count() === 0);
       fs.writeFileSync(swPath, swOriginal);
+      // the « Mise à jour » button of the menu
+      await off.reload();
+      await off.waitForFunction(() => window.__app && window.__app.engineReady && window.__checkUpdate, null, { timeout: 90000 });
+      // let the restored version become the installed one
+      await off.evaluate(async () => {
+        const reg = await navigator.serviceWorker.getRegistration();
+        await reg.update();
+        const w = reg.installing || reg.waiting;
+        if (w) await new Promise((r) => { const look = () => w.state === "activated" && r(); w.addEventListener("statechange", look); look(); });
+      });
+      await off.reload();
+      await off.waitForFunction(() => window.__app && window.__app.engineReady && window.__checkUpdate, null, { timeout: 90000 });
+      await off.click(T("menu-btn"));
+      await off.click(T("menu-update"));
+      await off.waitForFunction(() => document.querySelector('[data-testid="menu-update"]')?.dataset.status === "current", null, { timeout: 60000 });
+      check("bouton Mise à jour : « dernière version » quand rien de neuf", (await off.locator(T("update-status")).innerText()).includes("dernière version"));
+      await off.evaluate(() => { window.__marker = 1; });
+      fs.writeFileSync(swPath, swOriginal + "\n// published " + Date.now() + "\n");
+      await off.click(T("menu-update"));
+      await off.waitForFunction(() => window.__marker === undefined && window.__app && window.__app.engineReady, null, { timeout: 120000 });
+      check("bouton Mise à jour : la nouvelle version est installée et l'application redémarre", true);
+      fs.writeFileSync(swPath, swOriginal);
       await c4.setOffline(true);
       await off.reload();
       await off.waitForFunction(() => window.__app && window.__app.engineReady, null, { timeout: 90000 });

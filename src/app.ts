@@ -14,6 +14,7 @@ import { analyzeProfile } from "./sketch/profile";
 import { evaluate, usedNames } from "./model/expr";
 import { newId } from "./sketch/entities";
 import { parseStl, type StlMesh } from "./model/stl";
+import { checkForUpdate } from "./update";
 import { solidMeshFromStl } from "./model/meshdata";
 import { LIBRARY, buildPart, partProblem } from "./model/library";
 import { anchorsOf, matchAnchors, type Anchor, type AnchorMatch } from "./model/anchors";
@@ -1058,6 +1059,19 @@ export function setDensity(density: number | undefined) {
 }
 
 // ------------------------------------------------------------------- updates --
+
+export type UpdateStatus = "idle" | "checking" | "downloading" | "current" | "offline" | "failed" | "reloading";
+
+/** The « Mise à jour » button: looks for a newer version and switches to it at once. */
+export async function updateApp(report: (s: UpdateStatus) => void) {
+  if (state.edit || state.sketch) return toast("Terminez d'abord l'opération en cours.", "error");
+  if (state.updateReady) { report("reloading"); return applyUpdate(); }
+  report("checking");
+  const result = await checkForUpdate(undefined, () => report("downloading"));
+  // no update system yet (first load still running): reloading fetches the published page
+  if (result === "ready" || (result === null && navigator.onLine)) { report("reloading"); return applyUpdate(); }
+  report(result ?? "offline");
+}
 
 /** Saves the project, then reloads so the new version (already cached by the service worker) takes over. */
 export async function applyUpdate() {

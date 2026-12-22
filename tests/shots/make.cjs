@@ -61,7 +61,7 @@ async function main() {
     await scenario("hors-ligne", async () => {
       const c2 = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, locale: "fr-FR" });
       const p = await L.freshPage(c2);
-      await click(p, "menu-btn"); await snap(p, "hors-ligne-1", ["menu-tuto"]); await c2.close();
+      await click(p, "menu-btn"); await p.locator(T("menu-update")).scrollIntoViewIfNeeded(); await snap(p, "hors-ligne-1", ["menu-update"]); await c2.close();
     });
 
     // ------------------------------------------------------------------ formes
