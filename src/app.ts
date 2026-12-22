@@ -14,6 +14,7 @@ import { analyzeProfile } from "./sketch/profile";
 import { evaluate, usedNames } from "./model/expr";
 import { newId } from "./sketch/entities";
 import { parseStl, type StlMesh } from "./model/stl";
+import { solidMeshFromStl } from "./model/meshdata";
 import { LIBRARY, buildPart, partProblem } from "./model/library";
 import { anchorsOf, matchAnchors, type Anchor, type AnchorMatch } from "./model/anchors";
 import { buildLinkSide, linkById, linkProblem, linksFor, type LinkType } from "./model/links";
@@ -856,6 +857,36 @@ export function importReference(buf: ArrayBuffer, name: string): string | null {
 }
 
 export function clearReference() { set({ reference: null }); }
+
+/**
+ * Opens an STL file as a part that can be modified: in a new project, or added to the current one.
+ * A file that cannot become a solid (open mesh, too many triangles) is only shown as a reference.
+ */
+export async function openStl(buf: ArrayBuffer, file: string, where: "new" | "current" = "new") {
+  if (state.edit || state.sketch) return toast("Terminez d'abord l'opération en cours.", "error");
+  let stl: StlMesh;
+  try { stl = parseStl(buf); } catch (e) { return toast((e as Error).message, "error"); }
+  let solid: ReturnType<typeof solidMeshFromStl>;
+  try {
+    solid = solidMeshFromStl(stl);
+  } catch (e) {
+    set({ reference: { name: file, mesh: stl }, dialog: null });
+    set({ fitTick: state.fitTick + 1 });
+    return toast(`${(e as Error).message} Il est affiché en référence seulement (fantôme non modifiable).`, "error");
+  }
+  const name = file.replace(/\.stl$/i, "").slice(0, 100) || "STL";
+  if (where === "new") await newProject(uniqueName(name));
+  else set({ dialog: null });
+  const top = where === "current" ? state.result?.mesh?.bbox : null;
+  const pos: Vec3 = top ? [Math.round((top.min[0] + top.max[0]) / 2), Math.round((top.min[1] + top.max[1]) / 2), Math.round(top.max[2])] : [0, 0, 0];
+  const f: Feature = { id: newId("f"), kind: "mesh", file, data: solid.data, pos, rot: [0, 0, 0], scale: 1, mode: "union" };
+  if (where === "new") {
+    commit(withFeatures(state.doc, [...state.doc.features, f]));
+    set({ fitTick: state.fitTick + 1 });
+    const size = [0, 1, 2].map((i) => String(Math.round((stl.bbox.max[i] - stl.bbox.min[i]) * 10) / 10).replace(".", ","));
+    toast(`STL ouvert : ${size.join(" × ")} mm, ${solid.triangles} triangles.`, "ok");
+  } else addAndEdit(f);
+}
 
 /** Adds a library part (features + variables) next to the existing part. Returns an error message, or null. */
 export function addLibraryPart(id: string, values: Record<string, number>): string | null {

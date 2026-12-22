@@ -279,7 +279,24 @@ export interface ThreadFeature extends FeatureBase {
   fit?: { pos: string; extra: number; /** Extra clearance as a percentage of the nominal diameter. */ pct?: number };
 }
 
+/** A closed mesh read from an STL file, turned into a solid: a part that the other operations can modify. */
+export interface MeshFeature extends FeatureBase {
+  kind: "mesh";
+  /** Original file name (label only). */
+  file: string;
+  /** Welded vertices and triangles, centred on the middle of their box (see meshdata.ts). */
+  data: string;
+  /** Where the middle of the bottom of the part sits. */
+  pos: Vec3;
+  /** Rotations in degrees about X, then Y, then Z. */
+  rot: Vec3;
+  /** 1 = the file is in millimetres. */
+  scale: number;
+  mode: BoolMode;
+}
+
 export type Feature =
+  | MeshFeature
   | ThreadFeature
   | PrimitiveFeature
   | SketchFeature

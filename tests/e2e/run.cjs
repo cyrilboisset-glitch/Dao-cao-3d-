@@ -1313,6 +1313,54 @@ endsolid c`);
     }
 
     // =====================================================================================
+    section("Ouvrir un fichier STL");
+    {
+      const fs = require("fs");
+      const dir = fs.mkdtempSync(require("path").join(require("os").tmpdir(), "open-stl-"));
+      const file = require("path").join(dir, "cale.stl");
+      fs.writeFileSync(file, require("../shots/stlbox.cjs")(30, 20, 10));
+      const before = await p.evaluate(() => window.__app.doc.id);
+      await click(p, "menu-btn");
+      await p.setInputFiles(T("menu-open-stl-file"), file);
+      await p.waitForFunction(() => window.__app.doc.name === "cale" && window.__app.result && window.__app.result.mesh, null, { timeout: 60000 });
+      await settle(p);
+      check("le STL s'ouvre dans un nouveau projet à son nom", await p.evaluate((id) => window.__app.doc.id !== id && window.__app.doc.features.length === 1, before));
+      let m = await mesh(p);
+      check("pièce de 30×20×10 avec 6 faces, étanche", m && m.faces === 6 && m.edges === 12 && m.watertight && approx(m.volume, 6000, 1e-6), m && JSON.stringify(m));
+      check("elle est posée au centre du plateau", approx(m.bbox.min[0], -15, 1e-3) && approx(m.bbox.min[1], -10, 1e-3) && approx(m.bbox.min[2], 0, 1e-3));
+      const top = await screenOf(p, [0, 0, 10]);
+      await p.mouse.click(top.x, top.y);
+      await p.waitForTimeout(300);
+      check("sa face se dessine comme une autre", await p.locator(T("act-sketch-face")).count() === 1);
+      await click(p, "act-hole");
+      await settle(p);
+      await click(p, "edit-ok");
+      await settle(p);
+      const holed = await mesh(p);
+      check("on peut la percer", holed && holed.watertight && holed.volume < 5999, holed && holed.volume);
+      await click(p, "tool-history");
+      await p.locator(T("feature-item")).first().locator("button.feature-main").click();
+      await settle(p);
+      await click(p, "mesh-rot-X");
+      await settle(p);
+      m = await mesh(p);
+      check("elle se tourne de 90°", m && approx(size(m)[1], 10, 1e-3) && approx(size(m)[2], 20, 1e-3), m && JSON.stringify(size(m)));
+      await click(p, "edit-cancel");
+      await settle(p);
+
+      const open = require("path").join(dir, "ouvert.stl");
+      fs.writeFileSync(open, "solid o\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 10 0 0\nvertex 0 10 0\nendloop\nendfacet\nendsolid o\n");
+      const id = await p.evaluate(() => window.__app.doc.id);
+      await click(p, "menu-btn");
+      await p.setInputFiles(T("menu-open-stl-file"), open);
+      await p.waitForFunction(() => !!window.__app.reference, null, { timeout: 30000 });
+      check("un STL ouvert (non fermé) reste une référence", await p.evaluate((i) => window.__app.doc.id === i && window.__app.reference.name === "ouvert.stl", id));
+      await p.evaluate(() => { window.__app.reference = null; });
+      await p.keyboard.press("Escape");
+      await settle(p);
+    }
+
+    // =====================================================================================
     section("Fixations, filetage réel, cotes liées aux variables, contraintes sur rectangles");
     {
       await click(p, "menu-btn");

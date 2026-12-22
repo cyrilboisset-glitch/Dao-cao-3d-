@@ -4,7 +4,7 @@ import {
   cancelEdit, commitEdit, currentEditStatus, deleteFeature, listExternalHoles, oppositeFaceRef, openTuto, pairThreadWithExternalHole, pairThreadWithHole, type ExternalHole, state, updateFeature, useApp,
 } from "../app";
 import type {
-  BoolMode, TextFeature, TextureFeature, ChamferFeature, PatternFeature, ShellFeature, ThreadFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, PrimitiveFeature, RevolveFeature, Vec3,
+  BoolMode, TextFeature, TextureFeature, ChamferFeature, PatternFeature, ShellFeature, ThreadFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, MeshFeature, PrimitiveFeature, RevolveFeature, Vec3,
 } from "../model/types";
 import { screwHoleDiameter } from "../model/profiles";
 import { holeThreadInfo, tappedHoles } from "../model/pairing";
@@ -42,6 +42,7 @@ export function EditPanel() {
       </div>
       <div class="panel-body">
         {f.kind === "primitive" && <PrimitiveForm f={f} upd={upd} modeOptions={modeOptions} />}
+        {f.kind === "mesh" && <MeshForm f={f} upd={upd} modeOptions={modeOptions} />}
         {f.kind === "extrude" && <ExtrudeForm f={f} upd={upd} modeOptions={modeOptions} hasSolid={hasSolidBefore} />}
         {f.kind === "revolve" && <RevolveForm f={f} upd={upd} modeOptions={modeOptions} />}
         {f.kind === "hole" && <HoleForm f={f} upd={upd} />}
@@ -67,6 +68,7 @@ export function EditPanel() {
 
 function titleOf(f: Feature): string {
   switch (f.kind) {
+    case "mesh": return "Pièce STL";
     case "primitive": return SHAPE_LABEL[f.shape];
     case "extrude": return "Extrusion";
     case "revolve": return "Révolution";
@@ -88,6 +90,39 @@ function minEdgeLen(refs: { len: number }[], _mesh: unknown): number {
 
 type Upd = (f: Feature, live?: boolean) => void;
 type ModeOpts = (allowIntersect?: boolean) => { value: BoolMode; label: string; disabled?: boolean; title?: string }[];
+
+// ------------------------------------------------------------------ imported STL --
+
+function MeshForm({ f, upd, modeOptions }: { f: MeshFeature; upd: Upd; modeOptions: ModeOpts }) {
+  const scale = (v: number, live: boolean) => upd({ ...f, scale: v }, live);
+  return (
+    <>
+      <Segmented label="Opération" value={f.mode} options={modeOptions()} onChange={(mode) => upd({ ...f, mode })} testId="mode" />
+      <div class="hint" data-testid="mesh-note">Fichier « {f.file} ». Ses faces plates se dessinent et se percent comme les autres. Les parties courbes restent à facettes.</div>
+      <ParamField label="Échelle" value={f.scale} min={0.01} max={Math.max(10, f.scale)} step={0.01} unit="×" testId="mesh-scale" bind={{ id: f.id, key: "mesh.scale" }}
+        onLive={(v) => scale(v, true)} onCommit={(v) => scale(v, false)} />
+      <div class="chip-group">
+        <span class="chip-label">Unité du fichier</span>
+        {([["mm", 1], ["pouces", 25.4], ["cm", 10], ["mètres", 1000]] as const).map(([label, k]) => (
+          <button key={label} type="button" class={`chip${f.scale === k ? " on" : ""}`} data-testid={`mesh-unit-${k}`} onClick={() => upd({ ...f, scale: k })}>{label}</button>
+        ))}
+      </div>
+      {(["X", "Y", "Z"] as const).map((n, i) => (
+        <div class="chip-group" key={n}>
+          <span class="chip-label">Tourner autour de {n} ({f.rot[i]}°)</span>
+          <button type="button" class="chip" data-testid={`mesh-rot-${n}`} onClick={() => upd({ ...f, rot: setAt(f.rot, i, (f.rot[i] + 90) % 360) })}>+ 90°</button>
+        </div>
+      ))}
+      <details class="more" open={false}>
+        <summary>Position (centre du dessous)</summary>
+        {(["X", "Y", "Z"] as const).map((n, i) => (
+          <ParamField key={n} label={n} value={f.pos[i]} min={-1000} max={150} step={1} unit="mm" testId={`pos-${n}`}
+            onLive={(v) => upd({ ...f, pos: setAt(f.pos, i, v) }, true)} onCommit={(v) => upd({ ...f, pos: setAt(f.pos, i, v) })} />
+        ))}
+      </details>
+    </>
+  );
+}
 
 // ------------------------------------------------------------------ primitives --
 

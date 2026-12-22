@@ -748,6 +748,25 @@ export const PAGES: TutoPage[] = [
     see: ["fixations"],
   },
   {
+    id: "ouvrir-stl", cat: "biblio", title: "Ouvrir et modifier un fichier STL", summary: "Ouvrir un STL comme une pièce : dessiner dessus, percer, exporter.",
+    where: "Menu ☰ → **Ouvrir un fichier STL**. Pour l'ajouter à la pièce en cours : **Bibliothèque et STL** → **Ajouter un STL**.",
+    steps: [
+      "Touchez **Ouvrir un fichier STL** et choisissez le fichier : il s'ouvre dans un nouveau projet, posé sur le plateau.",
+      "Ses faces plates se comportent comme les autres : esquisse, extrusion, trou, texte, mesures.",
+      "Pour le redimensionner ou le tourner, ouvrez l'**historique**, touchez la ligne **STL**, puis réglez **Échelle**, **Tourner** ou **Position**.",
+      "Si le fichier a été dessiné en pouces, centimètres ou mètres, touchez l'unité correspondante.",
+      "Exportez ensuite en STL comme d'habitude.",
+    ],
+    tips: [
+      "Le STL doit être **fermé** (étanche) et avoir au plus **20 000 triangles**. Sinon il s'affiche seulement en fantôme de référence.",
+      "Les parties courbes restent faites de facettes : on ne peut pas y mettre un filet ni les reconnaître comme des cylindres.",
+      "Un STL ne contient que des triangles : les cotes et les opérations d'origine ne sont pas récupérables.",
+    ],
+    shots: [{ img: "ouvrir-stl-1", caption: "Un STL ouvert, avec ses réglages." }],
+    see: ["stl-reference", "export-stl"],
+    words: "importer lire modifier fichier stl",
+  },
+  {
     id: "stl-reference", cat: "biblio", title: "STL de référence", summary: "Afficher un modèle importé pour dessiner autour.",
     where: "Menu ☰ → **Bibliothèque et STL** → section **STL de référence** → **Importer un STL**.",
     steps: [
@@ -893,7 +912,7 @@ export const PAGES: TutoPage[] = [
 
 /** Page to show from the "?" button of an edit panel, by operation kind (or primitive shape). */
 export const TUTO_FOR_KIND: Record<string, string> = {
-  extrude: "extrusion", revolve: "revolution", hole: "trou", fillet: "conge", chamfer: "chanfrein", shell: "coque", text: "texte", texture: "texture",
+  mesh: "ouvrir-stl", extrude: "extrusion", revolve: "revolution", hole: "trou", fillet: "conge", chamfer: "chanfrein", shell: "coque", text: "texte", texture: "texture",
   pattern: "motif-lineaire", thread: "filet-tige", sketch: "esquisse-rouvrir",
   box: "forme-cube", cylinder: "forme-cylindre", sphere: "forme-sphere", cone: "forme-cone", prism: "forme-prisme", trapezoid: "forme-trapeze", screw: "forme-tige",
 };

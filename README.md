@@ -136,7 +136,7 @@ Principes qui garantissent la fiabilité :
   Tous les jeux sont à saisir par vous (0 par défaut, jamais inventés) ; les cotes de départ sont génériques, à régler d'après
   la fiche de votre aimant, insert, écrou ou roulement.
   **Limites connues** : fixations posées sur une face horizontale du dessus ; clip à crochet rectangulaire sans pente d'entrée ;
-  fente de quart de tour approchée par 7 cylindres sécants ; le STL importé reste une référence d'affichage (non combinable).
+  fente de quart de tour approchée par 7 cylindres sécants ; le STL « de référence » est un simple affichage (un STL ouvert comme pièce, lui, se combine).
 - Phase 3 : assemblages, mises en plan 2D, STEP, SVG/DXF. Phase 4 : mode formation.
 
 ## Licences
@@ -160,5 +160,6 @@ Un seul fichier HTML, sans installation ni réseau : `npm run build:standalone &
 
 ## Texte et états de surface
 
+- **Ouvrir un STL** (menu → « Ouvrir un fichier STL ») : le maillage devient une vraie pièce, dans un nouveau projet, modifiable (esquisse, trou, extrusion, texte, export). Les triangles coplanaires sont réunis en faces (`src/engine/meshsolid.ts`), les parties courbes restent à facettes. Conditions : maillage fermé et 20 000 triangles au plus, sinon il n'est affiché qu'en référence.
 - **Texte** (face plane → « Texte sur la face ») : relief ou gravé. La taille de la police, les retours à la ligne et les espaces se calculent pour remplir le rectangle de la face (`src/text/layout.ts`). Police intégrée : Liberation Sans Bold (licence SIL OFL 1.1), réduite au latin (`src/text/fontData.ts`), donc rien à télécharger. Les lettres sont teintées en orange à l'écran ; le STL n'a pas de couleur, l'application indique la hauteur Z où changer de filament.
 - **États de surface** (faces → « État de surface (texture) ») : 23 motifs procéduraux (`src/model/texture.ts`) appliqués en **relief réel** : les faces choisies sont raffinées (arêtes coupées en gardant le maillage conforme) puis chaque sommet est déplacé le long de sa normale (`src/engine/texturize.ts`). Le relief est appliqué sur le maillage après toutes les opérations, donc il se retrouve dans l'aperçu et dans les exports STL, 3MF et OBJ. Les bords de face restent plats pour que la pièce reste étanche. Plafond : 450 000 triangles.

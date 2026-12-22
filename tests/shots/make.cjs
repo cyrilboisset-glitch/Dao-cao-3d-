@@ -1,6 +1,9 @@
 // Generates the tutorial screenshots (src/tuto/img/*.jpg) by driving the built app.
 // Usage: npm run build && NODE_PATH=$(npm root -g) node tests/shots/make.cjs [filter]
 const L = require("./lib.cjs");
+const fs = require("fs");
+const path = require("path");
+const boxStl = require("./stlbox.cjs");
 const { T, settle, click, setParam, snap, screenOf, tapWorld, newProject, addBox, addCylinder } = L;
 
 const only = process.argv[2] || "";
@@ -257,6 +260,17 @@ async function main() {
     });
 
     // ------------------------------------------------------------------ bibliothèque
+    await scenario("ouvrir-stl", async (p) => {
+      await newProject(p);
+      await click(p, "menu-btn");
+      const file = path.join(require("os").tmpdir(), "support.stl");
+      fs.writeFileSync(file, boxStl(40, 30, 12));
+      await p.setInputFiles(T("menu-open-stl-file"), file);
+      await p.waitForTimeout(800); await settle(p);
+      await click(p, "tool-history"); await p.waitForTimeout(300);
+      await p.locator(".feature-main").first().click(); await p.waitForTimeout(600); await settle(p);
+      await snap(p, "ouvrir-stl-1", ["mesh-scale"]);
+    });
     await scenario("bibliotheque", async (p) => { await click(p, "menu-btn"); await click(p, "menu-library"); await p.waitForTimeout(300); await snap(p, "bibliotheque-1", ["lib-cats", "lib-add"]); });
     await scenario("fixations", async (p) => { await click(p, "lib-cat-fixations"); await p.waitForTimeout(300); await snap(p, "fixations-1", ["lib-cats"]); });
     await scenario("charnieres", async (p) => { await click(p, "lib-cat-charnieres"); await p.waitForTimeout(300); await snap(p, "charnieres-1", ["lib-cats"]); });

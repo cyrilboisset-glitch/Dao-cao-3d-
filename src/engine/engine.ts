@@ -6,6 +6,8 @@ import { PATTERN_SOURCES } from "../model/doc";
 import {
   FeatureError, patternMoves, buildShell, cutThread, cutHoleThread, buildChamfer, buildText, buildExtrude, buildFillet, buildHole, buildPrimitive, buildRevolve, combine,
 } from "./build";
+import { buildImported } from "./meshsolid";
+import { fastTopology } from "./topology";
 import { applyTextures } from "./texturize";
 import { isWatertightShape, meshShape, toBinaryStl, type MeshOptions } from "./mesh";
 import { to3mf, toObj } from "./formats";
@@ -67,6 +69,7 @@ export class Engine {
   private toolOf(f: Feature, prev: Shape3D | null, sketches: Map<string, SketchFeature>): { tool: Shape3D; mode: BoolMode } | null {
     switch (f.kind) {
       case "primitive": return { tool: buildPrimitive(f), mode: f.mode };
+      case "mesh": return { tool: buildImported(f), mode: f.mode };
       case "extrude": {
         const sk = sketches.get(f.sketch);
         if (!sk) throw new FeatureError("L'esquisse de cette extrusion n'existe plus.");
@@ -112,6 +115,8 @@ export class Engine {
         const out = combine(prev, tool, f.mode);
         return { shape: out, owned: true };
       }
+      case "mesh":
+        return { shape: combine(prev, buildImported(f), f.mode), owned: true };
       case "extrude": {
         const sk = sketches.get(f.sketch);
         if (!sk) throw new FeatureError("L'esquisse de cette extrusion n'existe plus.");
@@ -175,6 +180,7 @@ export class Engine {
   }
 
   compute(doc: Pick<DocumentModel, "features">, optIn: MeshOptions): ComputeResult {
+    fastTopology();
     let opt = optIn;
     const t0 = performance.now();
     const features = doc.features;

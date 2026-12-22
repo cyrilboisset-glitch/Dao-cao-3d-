@@ -4,7 +4,7 @@ import { EXTERNAL_POSITIONS, INTERNAL_POSITIONS } from "../model/threads";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   closeProject, duplicateProject, engine, openIds, installApp, exportProjectText, importProjectText, newProject, openProject, openSketch, removeProject, requestView,
-  set, setFilament, addLibraryPart, listBackups, restoreBackup, restoreDraft, discardDraft, saveNow, linkProjects, planLink, applyLink, type LinkPlan, type LinkProject, importReference, clearReference, setVariables, variableUses, startPrimitive, state, toast, useApp, type ViewName, refreshProjects,
+  set, setFilament, addLibraryPart, listBackups, restoreBackup, restoreDraft, discardDraft, saveNow, linkProjects, planLink, applyLink, type LinkPlan, type LinkProject, importReference, openStl, clearReference, setVariables, variableUses, startPrimitive, state, toast, useApp, type ViewName, refreshProjects,
 } from "../app";
 import { PLANES } from "../model/doc";
 import { LIBRARY, categoryOf, type PartCategory } from "../model/library";
@@ -100,6 +100,13 @@ function MenuSheet() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   useEffect(() => { void refreshProjects(); }, []);
   const go = (d: "projects" | "export" | "settings" | "help" | "variables" | "library" | "links") => set({ dialog: d });
+  const stlRef = useRef<HTMLInputElement>(null);
+  const onStl = async (e: Event) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (file) await openStl(await file.arrayBuffer(), file.name);
+  };
   return (
     <Sheet title="Menu" onClose={close} testId="menu-sheet">
       <div class="seg-label">Projets ouverts</div>
@@ -126,11 +133,13 @@ function MenuSheet() {
         )}
       </div>
       <div class="list">
+        <button class="list-item row-i" onClick={() => stlRef.current?.click()} data-testid="menu-open-stl"><IUpload /><span><b>Ouvrir un fichier STL</b><small>Dans un nouveau projet, pour le modifier et l'exporter</small></span></button>
+        <input ref={stlRef} type="file" accept=".stl,model/stl,application/sla" hidden onChange={onStl} data-testid="menu-open-stl-file" />
         <button class="list-item row-i" onClick={() => go("projects")} data-testid="menu-projects"><IFolder /><span><b>Projets</b><small>Tous les projets enregistrés : ouvrir, dupliquer, importer</small></span></button>
         <button class="list-item row-i" onClick={() => go("export")} data-testid="menu-export"><IDownload /><span><b>Exporter</b><small>Fichier STL pour l'impression, image, projet</small></span></button>
         <button class="list-item row-i" onClick={() => go("variables")} data-testid="menu-variables"><IVar /><span><b>Variables</b><small>Noms et formules pour piloter les cotes{(state.doc.variables ?? []).length ? ` · ${(state.doc.variables ?? []).length}` : ""}</small></span></button>
         <button class="list-item row-i" onClick={() => go("links")} data-testid="menu-links"><ILink /><span><b>Liaisons entre projets</b><small>Fixer deux pièces entre elles à partir des aides fixation</small></span></button>
-        <button class="list-item row-i" onClick={() => go("library")} data-testid="menu-library"><IPlus /><span><b>Bibliothèque et STL</b><small>Pièces paramétriques, STL de référence{state.reference ? ` · ${state.reference.name}` : ""}</small></span></button>
+        <button class="list-item row-i" onClick={() => go("library")} data-testid="menu-library"><IPlus /><span><b>Bibliothèque et STL</b><small>Pièces paramétriques, STL à ajouter ou en référence{state.reference ? ` · ${state.reference.name}` : ""}</small></span></button>
         <button class="list-item row-i" onClick={() => go("settings")} data-testid="menu-settings"><ISettings /><span><b>Filament et imprimante</b><small>{filamentName(state.doc.settings.filamentId)} · {PRINTERS[0].name}</small></span></button>
         {app.canInstall && (
           <button class="list-item row-i" onClick={() => { close(); void installApp(); }} data-testid="menu-install"><IDownload /><span><b>Installer l'application</b><small>Icône sur l'écran d'accueil, fonctionne hors ligne</small></span></button>
@@ -518,6 +527,13 @@ function LibraryDialog() {
     const err = importReference(await file.arrayBuffer(), file.name);
     if (err) setError(err);
   };
+  const addRef = useRef<HTMLInputElement>(null);
+  const onAdd = async (e: Event) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (file) await openStl(await file.arrayBuffer(), file.name, "current");
+  };
   const ref = app.reference;
   const r = (n: number) => String(Math.round(n * 10) / 10).replace(".", ",");
   return (
@@ -541,6 +557,12 @@ function LibraryDialog() {
       ))}
       {error && <p class="error" data-testid="lib-error">{error}</p>}
       <Btn primary onClick={add} testId="lib-add"><IPlus size={18} />Ajouter au projet</Btn>
+      <h4>Ajouter un STL à ce projet</h4>
+      <p class="hint">La pièce du STL est posée sur le dessus de la pièce actuelle. Vous pouvez ensuite la déplacer, l'ajouter, l'enlever ou faire l'intersection.</p>
+      <div class="row wrap">
+        <Btn onClick={() => addRef.current?.click()} testId="stl-add"><IUpload size={18} />Ajouter un STL</Btn>
+        <input ref={addRef} type="file" accept=".stl,model/stl,application/sla" hidden onChange={onAdd} data-testid="stl-add-file" />
+      </div>
       <h4>STL de référence</h4>
       <p class="hint">Un STL importé s'affiche en fantôme pour vous aider à dessiner autour (par exemple une carte électronique). Il ne fait pas partie de la pièce, n'est pas exporté et n'est pas conservé après la fermeture du projet.</p>
       <div class="row wrap">

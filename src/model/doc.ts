@@ -104,7 +104,7 @@ export function defaultRevolve(sketch: string): RevolveFeature {
   return { id: newId("f"), kind: "revolve", sketch, angle: 360, axis: "y", mode: "union" };
 }
 
-export const PATTERN_SOURCES = new Set(["primitive", "extrude", "revolve", "hole"]);
+export const PATTERN_SOURCES = new Set(["primitive", "mesh", "extrude", "revolve", "hole"]);
 
 export function defaultPattern(source: string, type: PatternFeature["type"] = "linear"): PatternFeature {
   return {
@@ -125,6 +125,7 @@ export const MODE_LABEL = { union: "Ajouter", cut: "Enlever", intersect: "Inters
 export function featureLabel(f: Feature, doc?: DocumentModel): string {
   if (f.name) return f.name;
   switch (f.kind) {
+    case "mesh": return `STL « ${f.file.slice(0, 22)}${f.file.length > 22 ? "…" : ""} » (${MODE_LABEL[f.mode].toLowerCase()})`;
     case "primitive": return `${SHAPE_LABEL[f.shape]} (${MODE_LABEL[f.mode].toLowerCase()})`;
     case "sketch": return "Esquisse";
     case "extrude": return f.mode === "cut" ? "Extrusion (enlever)" : f.mode === "intersect" ? "Extrusion (intersection)" : "Extrusion";
@@ -164,7 +165,7 @@ export function serializeProject(doc: DocumentModel): string {
 }
 
 const isVec = (v: unknown, n: number): boolean => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x));
-const KINDS = new Set(["primitive", "sketch", "extrude", "revolve", "hole", "fillet", "chamfer", "pattern", "shell", "thread", "text", "texture"]);
+const KINDS = new Set(["mesh", "primitive", "sketch", "extrude", "revolve", "hole", "fillet", "chamfer", "pattern", "shell", "thread", "text", "texture"]);
 
 /** Parses and validates an imported project. Throws a French message on any problem. */
 export function parseProject(text: string): DocumentModel {
@@ -187,6 +188,7 @@ export function parseProject(text: string): DocumentModel {
     if (f.kind === "sketch" && (!isVec(f.plane?.origin, 3) || !isVec(f.plane?.xDir, 3) || !isVec(f.plane?.normal, 3) || !Array.isArray(f.entities))) {
       throw new Error("Une esquisse du projet est endommagée.");
     }
+    if (f.kind === "mesh" && (!isVec(f.pos, 3) || !isVec(f.rot, 3) || !(f.scale > 0) || typeof f.data !== "string" || typeof f.file !== "string")) throw new Error("Une pièce STL du projet est endommagée.");
     if (f.kind === "primitive" && (!isVec(f.pos, 3) || typeof f.p !== "object")) throw new Error("Une forme du projet est endommagée.");
     if (f.kind === "sketch" && f.constraints !== undefined) {
       const okC = Array.isArray(f.constraints) && f.constraints.every((c) => c && typeof c.id === "string" && ["horizontal", "vertical", "parallel", "perpendicular", "equal", "coincident", "equalRadius", "tangent"].includes(c.type)
@@ -268,10 +270,11 @@ for (const k of ["w", "w2", "d", "h", "pitch"] as const) {
 }
 for (const [k, i] of [["x", 0], ["y", 1], ["z", 2]] as const) {
   PARAMS[`pos.${k}`] = {
-    get: (f) => (f.kind === "primitive" ? f.pos[i] : undefined),
-    set: (f, v) => (f.kind === "primitive" ? { ...f, pos: f.pos.map((c, j) => (j === i ? v : c)) as Vec3 } : f),
+    get: (f) => (f.kind === "primitive" || f.kind === "mesh" ? f.pos[i] : undefined),
+    set: (f, v) => (f.kind === "primitive" || f.kind === "mesh" ? { ...f, pos: f.pos.map((c, j) => (j === i ? v : c)) as Vec3 } : f),
   };
 }
+PARAMS["mesh.scale"] = { get: (f) => (f.kind === "mesh" ? f.scale : undefined), set: (f, v) => (f.kind === "mesh" ? { ...f, scale: v } : f) };
 // Cylinder, sphere and cone show a diameter but store a radius.
 for (const k of ["r", "r2"] as const) {
   PARAMS[`p.${k}`] = {
