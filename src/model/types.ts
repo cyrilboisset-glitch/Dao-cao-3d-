@@ -57,7 +57,9 @@ export type SketchEntityType = SketchEntity["type"];
 // -------------------------------------------------------------- features ----
 
 export type BoolMode = "union" | "cut" | "intersect";
-export type PrimitiveShape = "box" | "cylinder" | "sphere" | "cone" | "prism" | "trapezoid" | "screw";
+export type PrimitiveShape = "box" | "cylinder" | "sphere" | "cone" | "prism" | "trapezoid" | "screw"
+  /** Christmas decorations (see deco.ts): d = size, h = thickness, n = star points, w = width. */
+  | "star" | "moon" | "heart" | "tree" | "snowflake" | "bauble" | "bell" | "cane";
 export type Axis = "x" | "y" | "z";
 
 /** Geometric signature of an edge (stable across edits, unlike an index). */
@@ -295,7 +297,19 @@ export interface MeshFeature extends FeatureBase {
   mode: BoolMode;
 }
 
+/** The outline of a flat face moved inwards by the wall thickness and cut into the part. */
+export interface PocketFeature extends FeatureBase {
+  kind: "pocket";
+  face: FaceRef;
+  /** Wall thickness kept all around. */
+  t: number;
+  /** Thickness kept at the bottom, unless the cut goes right through. */
+  bottom: number;
+  through: boolean;
+}
+
 export type Feature =
+  | PocketFeature
   | MeshFeature
   | ThreadFeature
   | PrimitiveFeature

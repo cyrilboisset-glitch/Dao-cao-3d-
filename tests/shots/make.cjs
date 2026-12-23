@@ -78,6 +78,11 @@ async function main() {
     await shapeShot("forme-prisme-1", "prism", "forme-prisme");
     await shapeShot("forme-trapeze-1", "trapezoid", "forme-trapeze");
     await shapeShot("forme-tige-1", "screw", "forme-tige", async (p) => { await p.locator(T("screw-fit-extra")).scrollIntoViewIfNeeded(); });
+    await scenario("formes-noel", async (p) => {
+      await newProject(p); await click(p, "tool-shapes"); await p.locator(T("shape-cane")).scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
+      await snap(p, "formes-noel-1", ["shape-star"]);
+      await click(p, "shape-star"); await settle(p); await snap(p, "formes-noel-2", ["p-n"]); await click(p, "edit-cancel"); await settle(p);
+    });
     await scenario("forme-position", async (p) => {
       await newProject(p); await click(p, "tool-shapes"); await click(p, "shape-cylinder"); await settle(p);
       await p.evaluate(() => { document.querySelector("details.more").open = true; }); await p.waitForTimeout(300);
@@ -161,6 +166,11 @@ async function main() {
     await scenario("coque", async (p) => {
       await newProject(p); await addBox(p); await tapWorld(p, [-10, 5, 20]); await click(p, "act-shell"); await settle(p);
       await snap(p, "coque-1", ["p-shell-t", "shell-both"]); await click(p, "edit-cancel"); await settle(p);
+    });
+    await scenario("extrusion-interieure", async (p) => {
+      await newProject(p); await click(p, "tool-shapes"); await click(p, "shape-star"); await settle(p); await setParam(p, "p-h", 10); await click(p, "edit-ok"); await settle(p);
+      await tapWorld(p, [0, 0, 10]); await click(p, "act-pocket"); await settle(p);
+      await snap(p, "extrusion-interieure-1", ["pocket-t"]); await click(p, "edit-cancel"); await settle(p);
     });
     await scenario("texte", async (p) => {
       await newProject(p); await addBox(p, 80, 30, 6); await tapWorld(p, [30, 10, 6]); await click(p, "act-text"); await settle(p);

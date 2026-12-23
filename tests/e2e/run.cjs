@@ -1361,6 +1361,42 @@ endsolid c`);
     }
 
     // =====================================================================================
+    section("Décorations de Noël et extrusion intérieure");
+    {
+      await click(p, "menu-btn");
+      await click(p, "menu-projects");
+      await click(p, "project-new");
+      await settle(p);
+      await click(p, "tool-shapes");
+      check("8 décorations dans la liste des formes", await p.locator('[data-testid^="shape-"]').count() >= 15);
+      await click(p, "shape-star");
+      await settle(p);
+      await setParam(p, "p-h", 10);
+      await click(p, "edit-ok");
+      await settle(p);
+      const star = await mesh(p);
+      check("étoile à 5 branches de 10 mm d'épaisseur, étanche", star && star.watertight && star.faces === 12 && approx(size(star)[2], 10, 1e-3), star && JSON.stringify(star));
+      // from one edge of the top face
+      const e = await tapEdge(p, "(e) => Math.abs(e.mid[2] - 10) < 1e-6");
+      check("un bord de la forme propose « Extruder à l'intérieur »", await p.locator(T("act-pocket")).count() === 1, JSON.stringify(e.mid));
+      await click(p, "act-pocket");
+      await settle(p);
+      const hollow = await mesh(p);
+      check("l'étoile est creusée, contour inchangé", hollow && hollow.watertight && hollow.volume < star.volume * 0.8 && approx(size(hollow)[0], size(star)[0], 1e-3), hollow && hollow.volume);
+      await setParam(p, "pocket-t", 1);
+      const thin = await mesh(p);
+      check("parois plus fines : moins de matière", thin.volume < hollow.volume, thin.volume);
+      await p.click('[data-testid="pocket-bottom-mode"] [data-value="through"]');
+      await settle(p);
+      const open = await mesh(p);
+      check("traversant : plus de fond", open.watertight && open.volume < thin.volume, open.volume);
+      await setParam(p, "pocket-t", 9);
+      check("parois trop épaisses refusées avec un message", (await p.locator(T("edit-error")).innerText()).includes("trop épaisses"));
+      await click(p, "edit-cancel");
+      await settle(p);
+    }
+
+    // =====================================================================================
     section("Fixations, filetage réel, cotes liées aux variables, contraintes sur rectangles");
     {
       await click(p, "menu-btn");

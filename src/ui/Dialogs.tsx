@@ -15,6 +15,8 @@ import type { Variable } from "../model/types";
 import { DEFAULT_FILAMENTS, PRINTERS, type FilamentProfile } from "../model/profiles";
 import { DEFAULT_THREAD_PCT, saveSettings, storageInfo, type BackupInfo, type StorageInfo } from "../storage";
 import { Btn, Sheet } from "./components";
+import { DECO_SHAPES, decoOutline, loopPoints, type DecoShape } from "../model/deco";
+import { SHAPE_LABEL } from "../model/doc";
 import {
   IVar, ILink, IClose, ICamera, ICone, ICopy, ICube, ICylinder, IDownload, IFolder, IHelp, IPlus, ISettings, ISphere, IStar, ITrash, IUpload, IWarn, ICheck, IRefresh,
 } from "./icons";
@@ -43,6 +45,16 @@ export function Dialogs() {
   }
 }
 
+/** The real outline of a decoration, as its own icon. */
+function DecoIcon({ shape }: { shape: DecoShape }) {
+  const o = decoOutline(shape, 40);
+  return (
+    <svg width="34" height="34" viewBox="0 0 44 44" fill="currentColor" aria-hidden="true">
+      {o.add.map((l, i) => <polygon key={i} points={loopPoints(l).map((p) => `${(p[0] + 22).toFixed(2)},${(22 - p[1]).toFixed(2)}`).join(" ")} />)}
+    </svg>
+  );
+}
+
 function ShapesSheet() {
   const pick = (s: Parameters<typeof startPrimitive>[0]) => { close(); startPrimitive(s); };
   return (
@@ -55,6 +67,10 @@ function ShapesSheet() {
         <button class="tile" onClick={() => pick("prism")} data-testid="shape-prism"><ICube size={34} />Prisme (hexagone…)</button>
         <button class="tile" onClick={() => pick("trapezoid")} data-testid="shape-trapezoid"><ICube size={34} />Trapèze / queue d'aronde</button>
         <button class="tile" onClick={() => pick("screw")} data-testid="shape-screw"><ICylinder size={34} />Tige filetée</button>
+      </div>
+      <h4>Décorations de Noël</h4>
+      <div class="tiles">
+        {DECO_SHAPES.map((s) => <button key={s} class="tile" onClick={() => pick(s)} data-testid={`shape-${s}`}><DecoIcon shape={s} />{SHAPE_LABEL[s]}</button>)}
       </div>
       <p class="hint">Les dimensions se règlent ensuite avec des curseurs ou en tapant la valeur.</p>
     </Sheet>

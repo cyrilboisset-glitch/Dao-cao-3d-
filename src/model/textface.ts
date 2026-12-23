@@ -100,3 +100,28 @@ export function texFaceRefOf(mesh: Pick<MeshResult, "vertices" | "indices" | "fa
   const a = I[3 * best] * 3, b = I[3 * best + 1] * 3, c = I[3 * best + 2] * 3;
   return { point: [r4((P[a] + P[b] + P[c]) / 3), r4((P[a + 1] + P[b + 1] + P[c + 1]) / 3), r4((P[a + 2] + P[b + 2] + P[c + 2]) / 3)], type: f.type };
 }
+
+/**
+ * The flat face whose outline the selected edges belong to: among the flat faces holding all of
+ * them, the one turned most towards the top, then the largest.
+ */
+export function faceOfEdges(mesh: Pick<MeshResult, "faces" | "vertices" | "indices">, edges: number[]): number | null {
+  if (!edges.length) return null;
+  const area = (f: MeshResult["faces"][number]) => {
+    let sum = 0;
+    for (let t = f.triStart; t < f.triStart + f.triCount; t++) {
+      const [a, b, c] = [0, 1, 2].map((k) => 3 * mesh.indices[3 * t + k]);
+      const u = [0, 1, 2].map((i) => mesh.vertices[b + i] - mesh.vertices[a + i]);
+      const w = [0, 1, 2].map((i) => mesh.vertices[c + i] - mesh.vertices[a + i]);
+      sum += Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]) / 2;
+    }
+    return sum;
+  };
+  let best: { i: number; z: number; area: number } | null = null;
+  mesh.faces.forEach((f, i) => {
+    if (f.type !== "PLANE" || !f.normal || !edges.every((e) => f.edges.includes(e))) return;
+    const c = { i, z: f.normal[2], area: area(f) };
+    if (!best || c.z > best.z + 1e-3 || (Math.abs(c.z - best.z) <= 1e-3 && c.area > best.area)) best = c;
+  });
+  return best ? (best as { i: number }).i : null;
+}

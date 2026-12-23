@@ -1,4 +1,5 @@
 import { textureById } from "./texture";
+import { DECO_WIDTH } from "./deco";
 import { THREAD_PROFILES } from "./threads";
 // Document helpers: creation, defaults, labels, validation of imported projects.
 import type { PatternFeature, Variable,
@@ -89,6 +90,9 @@ export function defaultPrimitive(shape: PrimitiveShape, hasSolid: boolean): Prim
     case "prism": return { ...base, p: { r: 6, n: 6, h: 10 } };
     case "trapezoid": return { ...base, p: { w: 12, w2: 20, d: 30, h: 8 } };
     case "screw": return { ...base, p: { r: 2.5, h: 20, pitch: 0.8 } };
+    case "star": return { ...base, p: { d: 40, h: 4, n: 5 } };
+    case "moon": case "snowflake": case "cane": return { ...base, p: { d: 40, h: 4, w: DECO_WIDTH[shape]!.value } };
+    case "heart": case "tree": case "bauble": case "bell": return { ...base, p: { d: 40, h: 4 } };
   }
 }
 
@@ -119,12 +123,13 @@ export function defaultHole(point: Vec3, normal: Vec3): HoleFeature {
 
 // -------------------------------------------------------------- labels ------
 
-export const SHAPE_LABEL: Record<PrimitiveShape, string> = { box: "Cube", cylinder: "Cylindre", sphere: "Sphère", cone: "Cône", prism: "Prisme", trapezoid: "Trapèze (queue d'aronde)", screw: "Tige filetée" };
+export const SHAPE_LABEL: Record<PrimitiveShape, string> = { box: "Cube", cylinder: "Cylindre", sphere: "Sphère", cone: "Cône", prism: "Prisme", trapezoid: "Trapèze (queue d'aronde)", screw: "Tige filetée", star: "Étoile", moon: "Lune", heart: "Cœur", tree: "Sapin", snowflake: "Flocon", bauble: "Boule de Noël", bell: "Cloche", cane: "Sucre d'orge" };
 export const MODE_LABEL = { union: "Ajouter", cut: "Enlever", intersect: "Intersection" } as const;
 
 export function featureLabel(f: Feature, doc?: DocumentModel): string {
   if (f.name) return f.name;
   switch (f.kind) {
+    case "pocket": return `Extrusion intérieure (parois ${fmt(f.t)}${f.through ? ", traversant" : ""})`;
     case "mesh": return `STL « ${f.file.slice(0, 22)}${f.file.length > 22 ? "…" : ""} » (${MODE_LABEL[f.mode].toLowerCase()})`;
     case "primitive": return `${SHAPE_LABEL[f.shape]} (${MODE_LABEL[f.mode].toLowerCase()})`;
     case "sketch": return "Esquisse";
@@ -165,7 +170,7 @@ export function serializeProject(doc: DocumentModel): string {
 }
 
 const isVec = (v: unknown, n: number): boolean => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x));
-const KINDS = new Set(["mesh", "primitive", "sketch", "extrude", "revolve", "hole", "fillet", "chamfer", "pattern", "shell", "thread", "text", "texture"]);
+const KINDS = new Set(["pocket", "mesh", "primitive", "sketch", "extrude", "revolve", "hole", "fillet", "chamfer", "pattern", "shell", "thread", "text", "texture"]);
 
 /** Parses and validates an imported project. Throws a French message on any problem. */
 export function parseProject(text: string): DocumentModel {
@@ -188,6 +193,7 @@ export function parseProject(text: string): DocumentModel {
     if (f.kind === "sketch" && (!isVec(f.plane?.origin, 3) || !isVec(f.plane?.xDir, 3) || !isVec(f.plane?.normal, 3) || !Array.isArray(f.entities))) {
       throw new Error("Une esquisse du projet est endommagée.");
     }
+    if (f.kind === "pocket" && (!isVec(f.face?.point, 3) || !isVec(f.face?.normal, 3) || !Number.isFinite(f.t) || !Number.isFinite(f.bottom))) throw new Error("Une extrusion intérieure du projet est endommagée.");
     if (f.kind === "mesh" && (!isVec(f.pos, 3) || !isVec(f.rot, 3) || !(f.scale > 0) || typeof f.data !== "string" || typeof f.file !== "string")) throw new Error("Une pièce STL du projet est endommagée.");
     if (f.kind === "primitive" && (!isVec(f.pos, 3) || typeof f.p !== "object")) throw new Error("Une forme du projet est endommagée.");
     if (f.kind === "sketch" && f.constraints !== undefined) {
@@ -274,6 +280,8 @@ for (const [k, i] of [["x", 0], ["y", 1], ["z", 2]] as const) {
     set: (f, v) => (f.kind === "primitive" || f.kind === "mesh" ? { ...f, pos: f.pos.map((c, j) => (j === i ? v : c)) as Vec3 } : f),
   };
 }
+PARAMS["pocket.t"] = { get: (f) => (f.kind === "pocket" ? f.t : undefined), set: (f, v) => (f.kind === "pocket" ? { ...f, t: v } : f) };
+PARAMS["pocket.bottom"] = { get: (f) => (f.kind === "pocket" ? f.bottom : undefined), set: (f, v) => (f.kind === "pocket" ? { ...f, bottom: v } : f) };
 PARAMS["mesh.scale"] = { get: (f) => (f.kind === "mesh" ? f.scale : undefined), set: (f, v) => (f.kind === "mesh" ? { ...f, scale: v } : f) };
 // Cylinder, sphere and cone show a diameter but store a radius.
 for (const k of ["r", "r2"] as const) {

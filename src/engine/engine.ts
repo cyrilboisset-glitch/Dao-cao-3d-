@@ -7,6 +7,7 @@ import {
   FeatureError, patternMoves, buildShell, cutThread, cutHoleThread, buildChamfer, buildText, buildExtrude, buildFillet, buildHole, buildPrimitive, buildRevolve, combine,
 } from "./build";
 import { buildImported } from "./meshsolid";
+import { buildPocket } from "./pocket";
 import { fastTopology } from "./topology";
 import { applyTextures } from "./texturize";
 import { isWatertightShape, meshShape, toBinaryStl, type MeshOptions } from "./mesh";
@@ -153,6 +154,11 @@ export class Engine {
         return { shape: prev, owned: false };
       case "text": {
         const r = buildText(prev, f);
+        return { shape: r.shape, owned: true, note: r.note };
+      }
+      case "pocket": {
+        if (!prev) throw new FeatureError("Il faut un volume pour l'évider.");
+        const r = buildPocket(prev, f);
         return { shape: r.shape, owned: true, note: r.note };
       }
       case "shell":

@@ -10,6 +10,7 @@ import type {
 import { THREAD_PROFILES, externalShift, internalShift, threadDepth, type ThreadProfile } from "../model/threads";
 import { holeThreadInfo } from "../model/pairing";
 import { isWatertightShape } from "./mesh";
+import { decoOutline, isDeco, type DecoShape } from "../model/deco";
 import { FONT_FAMILY, getFont, measureText } from "../text/font";
 import { CAP, fitText, type Layout } from "../text/layout";
 import { analyzeProfile, orderProfile, type Loop } from "../sketch/profile";
@@ -242,7 +243,22 @@ export function cutHoleThread(prev: Shape3D, f: HoleFeature): Shape3D {
   return withThreadPhases(prev, (phase) => orient(buildTapGroove(r, R, pitch, depth + margin + (f.depth === null ? 1 + 0.37 * Math.max(0, THREAD_PHASES.indexOf(phase)) : 0), phase, spec.profile), into, start), (removed) => removed > 0.08 * band && removed < band);
 }
 
+function buildDeco(shape: DecoShape, f: PrimitiveFeature): Shape3D {
+  const h = need(f.p.h, "L'épaisseur");
+  let outline;
+  try { outline = decoOutline(shape, f.p.d ?? 0, f.p); } catch (e) { throw new FeatureError((e as Error).message); }
+  const prism = (l: Loop, z: number, height: number) => (loopToDrawing(l).sketchOnPlane("XY", z) as Sketch).extrude(height) as Shape3D;
+  let out: Shape3D | null = null;
+  for (const l of outline.add) {
+    const s = prism(l, 0, h);
+    out = out ? out.fuse(s) : s;
+  }
+  for (const l of outline.cut) out = out!.cut(prism(l, -1, h + 2));
+  return out!.translate(f.pos[0], f.pos[1], f.pos[2]);
+}
+
 export function buildPrimitive(f: PrimitiveFeature): Shape3D {
+  if (isDeco(f.shape)) return buildDeco(f.shape, f);
   const [x, y, z] = f.pos;
   const dir: Vec3 = f.axis === "x" ? [1, 0, 0] : f.axis === "y" ? [0, 1, 0] : [0, 0, 1];
   switch (f.shape) {
@@ -276,6 +292,8 @@ export function buildPrimitive(f: PrimitiveFeature): Shape3D {
       if (R - shift - threadDepth("iso", pitch) < 0.3) throw new FeatureError("Le jeu du filet est trop grand pour ce diamètre.");
       return orient(buildScrew(R - shift, pitch, need(f.p.h, "La longueur")), dir, [x, y, z]);
     }
+    default:
+      throw new FeatureError("Forme inconnue.");
   }
 }
 

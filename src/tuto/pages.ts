@@ -208,6 +208,26 @@ export const PAGES: TutoPage[] = [
     see: ["jeux-filets", "filet-tige"],
   },
   {
+    id: "formes-noel", cat: "formes", title: "Décorations de Noël", summary: "Étoile, lune, cœur, sapin, flocon, boule, cloche, sucre d'orge.",
+    where: "Barre du bas → **Formes** → **Décorations de Noël**.",
+    steps: [
+      "Touchez une décoration : elle apparaît à plat.",
+      "Réglez la **taille** (la hauteur, ou le diamètre pour l'étoile) et l'**épaisseur**.",
+      "Selon la forme : **nombre de branches** (étoile), **largeur** du croissant (lune), des branches (flocon) ou de la canne.",
+      "Validez avec **Valider**.",
+    ],
+    tips: [
+      "La boule et la cloche ont déjà un anneau pour le fil. Sur les autres formes, touchez le dessus puis **Trou**.",
+      "Pour un emporte-pièce ou un contour ajouré : touchez le dessus, puis **Extruder à l'intérieur** → **Traversant**.",
+    ],
+    shots: [
+      { img: "formes-noel-1", caption: "Les décorations dans la liste des formes." },
+      { img: "formes-noel-2", caption: "Les réglages d'une étoile." },
+    ],
+    see: ["extrusion-interieure", "trou"],
+    words: "noel noël etoile lune coeur sapin flocon boule cloche deco sucre orge",
+  },
+  {
     id: "forme-position", cat: "formes", title: "Position et axe d'une forme", summary: "Placer une forme au millimètre.",
     where: "Panneau de réglage d'une forme → **Position**.",
     steps: [
@@ -465,6 +485,24 @@ export const PAGES: TutoPage[] = [
     ],
     shots: [{ img: "coque-1", caption: "Réglage de la coque." }],
     see: ["selection"],
+  },
+  {
+    id: "extrusion-interieure", cat: "ops", title: "Extruder à l'intérieur (garder des parois)", summary: "Creuser une forme d'après son contour, avec ou sans fond.",
+    where: "Touchez une face plane ou l'un de ses bords → **Extruder à l'intérieur**.",
+    steps: [
+      "Touchez un bord (ou la face) de la forme à creuser, puis **Extruder à l'intérieur**.",
+      "Réglez l'**épaisseur des parois**.",
+      "Choisissez **Avec fond** (et son épaisseur) ou **Traversant**.",
+      "Validez avec **Valider**.",
+    ],
+    tips: [
+      "**Traversant** sur une étoile ou un cœur donne un emporte-pièce.",
+      "Le creusement descend tout droit : sur un cône ou une forme arrondie, préférez **Coque**.",
+      "Si la forme est trop fine pour les parois demandées, l'application le dit : réduisez l'épaisseur.",
+    ],
+    shots: [{ img: "extrusion-interieure-1", caption: "Une étoile creusée avec des parois de 2 mm." }],
+    see: ["coque", "formes-noel"],
+    words: "évider creuser paroi parois emporte-pièce contour bord",
   },
   {
     id: "texte", cat: "ops", title: "Écrire un texte sur une face", summary: "Texte en relief ou gravé, qui remplit la face tout seul.",
@@ -913,7 +951,7 @@ export const PAGES: TutoPage[] = [
 
 /** Page to show from the "?" button of an edit panel, by operation kind (or primitive shape). */
 export const TUTO_FOR_KIND: Record<string, string> = {
-  mesh: "ouvrir-stl", extrude: "extrusion", revolve: "revolution", hole: "trou", fillet: "conge", chamfer: "chanfrein", shell: "coque", text: "texte", texture: "texture",
+  mesh: "ouvrir-stl", pocket: "extrusion-interieure", star: "formes-noel", moon: "formes-noel", heart: "formes-noel", tree: "formes-noel", snowflake: "formes-noel", bauble: "formes-noel", bell: "formes-noel", cane: "formes-noel", extrude: "extrusion", revolve: "revolution", hole: "trou", fillet: "conge", chamfer: "chanfrein", shell: "coque", text: "texte", texture: "texture",
   pattern: "motif-lineaire", thread: "filet-tige", sketch: "esquisse-rouvrir",
   box: "forme-cube", cylinder: "forme-cylindre", sphere: "forme-sphere", cone: "forme-cone", prism: "forme-prisme", trapezoid: "forme-trapeze", screw: "forme-tige",
 };

@@ -4,7 +4,7 @@ import {
   cancelEdit, commitEdit, currentEditStatus, deleteFeature, listExternalHoles, oppositeFaceRef, openTuto, pairThreadWithExternalHole, pairThreadWithHole, type ExternalHole, state, updateFeature, useApp,
 } from "../app";
 import type {
-  BoolMode, TextFeature, TextureFeature, ChamferFeature, PatternFeature, ShellFeature, ThreadFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, MeshFeature, PrimitiveFeature, RevolveFeature, Vec3,
+  BoolMode, TextFeature, TextureFeature, ChamferFeature, PatternFeature, ShellFeature, ThreadFeature, ExtrudeFeature, Feature, FilletFeature, HoleFeature, MeshFeature, PocketFeature, PrimitiveFeature, RevolveFeature, Vec3,
 } from "../model/types";
 import { screwHoleDiameter } from "../model/profiles";
 import { holeThreadInfo, tappedHoles } from "../model/pairing";
@@ -13,6 +13,7 @@ import { MODE_LABEL, SHAPE_LABEL, featureLabel, planeFromFace } from "../model/d
 import { Btn, ParamField, Segmented, Toggle } from "./components";
 import { ICheck, IClose, IHelp, ITrash, IWarn } from "./icons";
 import { TEXTURE_FAMILIES, TEXTURES, textureById, textureHeight } from "../model/texture";
+import { DECO_WIDTH, isDeco } from "../model/deco";
 import { TUTO_FOR_KIND } from "../tuto/pages";
 
 export function EditPanel() {
@@ -42,6 +43,7 @@ export function EditPanel() {
       </div>
       <div class="panel-body">
         {f.kind === "primitive" && <PrimitiveForm f={f} upd={upd} modeOptions={modeOptions} />}
+        {f.kind === "pocket" && <PocketForm f={f} upd={upd} note={status?.note} />}
         {f.kind === "mesh" && <MeshForm f={f} upd={upd} modeOptions={modeOptions} />}
         {f.kind === "extrude" && <ExtrudeForm f={f} upd={upd} modeOptions={modeOptions} hasSolid={hasSolidBefore} />}
         {f.kind === "revolve" && <RevolveForm f={f} upd={upd} modeOptions={modeOptions} />}
@@ -68,6 +70,7 @@ export function EditPanel() {
 
 function titleOf(f: Feature): string {
   switch (f.kind) {
+    case "pocket": return "Extrusion intérieure";
     case "mesh": return "Pièce STL";
     case "primitive": return SHAPE_LABEL[f.shape];
     case "extrude": return "Extrusion";
@@ -90,6 +93,25 @@ function minEdgeLen(refs: { len: number }[], _mesh: unknown): number {
 
 type Upd = (f: Feature, live?: boolean) => void;
 type ModeOpts = (allowIntersect?: boolean) => { value: BoolMode; label: string; disabled?: boolean; title?: string }[];
+
+// ------------------------------------------------------------------ inside extrusion --
+
+function PocketForm({ f, upd, note }: { f: PocketFeature; upd: Upd; note?: string }) {
+  return (
+    <>
+      <ParamField label="Épaisseur des parois" value={f.t} min={0.4} max={10} step={0.2} unit="mm" testId="pocket-t" bind={{ id: f.id, key: "pocket.t" }}
+        onLive={(t) => upd({ ...f, t }, true)} onCommit={(t) => upd({ ...f, t })} />
+      <Segmented label="Fond" value={f.through ? "through" : "floor"} options={[{ value: "floor", label: "Avec fond" }, { value: "through", label: "Traversant" }]}
+        onChange={(v) => upd({ ...f, through: v === "through" })} testId="pocket-bottom-mode" />
+      {!f.through && (
+        <ParamField label="Épaisseur du fond" value={f.bottom} min={0.4} max={20} step={0.2} unit="mm" testId="pocket-bottom" bind={{ id: f.id, key: "pocket.bottom" }}
+          onLive={(bottom) => upd({ ...f, bottom }, true)} onCommit={(bottom) => upd({ ...f, bottom })} />
+      )}
+      <div class="hint" data-testid="pocket-note">Le contour de la face est rentré de l'épaisseur choisie, puis enlevé tout droit dans la pièce. « Traversant » donne un emporte-pièce ou un contour ajouré.</div>
+      {note && <div class="hint print-warn">{note}</div>}
+    </>
+  );
+}
 
 // ------------------------------------------------------------------ imported STL --
 
@@ -152,6 +174,12 @@ function PrimitiveForm({ f, upd, modeOptions }: { f: PrimitiveFeature; upd: Upd;
         <PrintHint profile="iso" pitch={f.p.pitch} />
         <FitBox fit={f.fit} pitch={f.p.pitch ?? 1} D={(f.p.r ?? 2.5) * 2} onChange={(fit) => upd({ ...f, fit })} testId="screw-fit" /></>}
       {f.shape === "cone" && <>{dim("r", "Diamètre de la base", 80, { scale: 2, min: 0 })}{dim("r2", "Diamètre du haut (0 = pointe)", 80, { scale: 2, min: 0 })}{dim("h", "Hauteur", 100)}</>}
+      {isDeco(f.shape) && <>
+        {dim("d", f.shape === "star" ? "Diamètre" : "Taille (hauteur)", 150, { min: 5 })}
+        {dim("h", "Épaisseur", 30)}
+        {f.shape === "star" && <ParamField label="Nombre de branches" value={f.p.n ?? 5} min={3} max={24} step={1} unit="" testId="p-n" onLive={(v) => setP({ n: Math.round(v) }, true)} onCommit={(v) => setP({ n: Math.round(v) }, false)} />}
+        {DECO_WIDTH[f.shape] && dim("w", DECO_WIDTH[f.shape]!.label, 40, { min: 0.5 })}
+      </>}
       {(f.shape === "cylinder" || f.shape === "cone" || f.shape === "prism" || f.shape === "screw") && (
         <Segmented label="Direction de l'axe" value={f.axis} options={[{ value: "z", label: "Z (haut)" }, { value: "x", label: "X" }, { value: "y", label: "Y" }]} onChange={(axis) => upd({ ...f, axis })} testId="axis" />
       )}

@@ -1,6 +1,7 @@
+import { faceOfEdges } from "../model/textface";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
-  clearSelection, fitView, requestView, set, setSelection, startChamfer, startExtrude, startFillet, startRevolve, startHead, startHole, startBoreTap, startShell, startText, startTexture, startThread, openSketch, state, toast,
+  clearSelection, fitView, requestView, set, setSelection, startChamfer, startExtrude, startFillet, startRevolve, startHead, startHole, startBoreTap, startShell, startPocket, startText, startTexture, startThread, openSketch, state, toast,
   useApp, type MeasureState,
 } from "../app";
 import { Viewer, type PickResult, type SketchLines, type SnapResult } from "./viewer";
@@ -184,6 +185,11 @@ export function ViewerPane() {
               openSketch(c ? { ...plane, origin: c } : plane);
             }} data-testid="act-sketch-face"><ISketch />Esquisse sur la face</button>
           )}
+          {(() => {
+            // the outline of a flat face (the face itself, or some of its edges) can be cut inwards
+            const i = !mesh ? null : sel.edges.length ? faceOfEdges(mesh, sel.edges) : faceInfo?.type === "PLANE" ? sel.faces[0] : null;
+            return i === null ? null : <button role="menuitem" onClick={() => startPocket(i)} data-testid="act-pocket"><IExtrude />Extruder à l'intérieur</button>;
+          })()}
           {(sel.edges.length > 0 || faceInfo) && (
             <>
               <button role="menuitem" onClick={startFillet} data-testid="act-fillet"><IFillet />Congé</button>

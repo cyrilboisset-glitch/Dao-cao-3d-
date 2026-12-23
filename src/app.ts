@@ -4,7 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 import { EngineClient } from "./engine/client";
 import { textZoneOfFace, texFaceRefOf } from "./model/textface";
 import { TEXTURES } from "./model/texture";
-import type { ComputeResult, DocumentModel, EdgeRef, Constraint, FaceRef, Feature, HoleFeature, PlaneDef, PrimitiveShape, ShellFeature, TextFeature, TextureFeature, SketchEntity, Variable, Vec3 } from "./model/types";
+import type { ComputeResult, DocumentModel, EdgeRef, Constraint, FaceRef, Feature, HoleFeature, PlaneDef, PocketFeature, PrimitiveShape, ShellFeature, TextFeature, TextureFeature, SketchEntity, Variable, Vec3 } from "./model/types";
 import {
   applyBindings, defaultPattern, PATTERN_SOURCES, moveProblem, variableProblem, variableValues, createDoc, defaultExtrude, defaultHole, defaultPrimitive, defaultRevolve, defaultSketch, featureLabel, getFeature,
   parseProject, planeFromFace, replaceFeature, serializeProject, usedSketches, withFeatures,
@@ -348,6 +348,19 @@ export function startShell(faceIndex: number) {
   const ref = mesh ? faceRefOf(mesh, faceIndex) : null;
   if (!mesh || !ref) return toast("Choisissez une face plane à ouvrir pour créer une coque.", "error");
   const feat: ShellFeature = { id: newId("f"), kind: "shell", faces: [ref], t: 2 };
+  addAndEdit(feat);
+}
+
+export function startPocket(faceIndex: number) {
+  if (state.edit || state.sketch) return;
+  const mesh = state.result?.mesh;
+  const ref = mesh ? faceRefOf(mesh, faceIndex) : null;
+  if (!mesh || !ref) return toast("Choisissez une face plane ou ses bords.", "error");
+  // keep a 2 mm bottom, or half the height of a very flat part
+  const n = ref.normal;
+  const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [0, 1, 2].map((a) => ((k >> a) & 1 ? mesh.bbox!.max[a] : mesh.bbox!.min[a])));
+  const height = Math.max(...corners.map((p) => (ref.point[0] - p[0]) * n[0] + (ref.point[1] - p[1]) * n[1] + (ref.point[2] - p[2]) * n[2]));
+  const feat: PocketFeature = { id: newId("f"), kind: "pocket", face: ref, t: 2, bottom: Math.min(2, Math.round(height * 5) / 10), through: false };
   addAndEdit(feat);
 }
 
